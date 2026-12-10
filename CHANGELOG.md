@@ -15,13 +15,16 @@ applications that import MCPFusion packages.
   tools by prefix can grant a command group. To migrate, replace every
   `command_<id>` tool name in clients, prompts, allow lists and tool grants
   with `<group>_<id>`, and grant command groups by their group key.
-  `ToolSpecDefinitions` now sets a command tool's `Group` to its group key.
+  In `ToolSpecDefinitions`, a command tool's `Group` was `command` for every
+  command tool and is now its group key; command tools never take a
+  service's `RevealTogether`. The native tool prefixes Fusion registers with
+  a config manager are now the command group keys instead of `command`.
 
 ### Added
 
 - `(*Fusion).CommandGroupNames()` returns the keys of the loaded command
-  groups, like `ServiceNames()` does for services; it returns an empty slice
-  when no configuration is loaded.
+  groups, like `ServiceNames()` does for services, in unspecified order; it
+  returns an empty slice when no configuration is loaded.
 
 ## 0.4.13
 

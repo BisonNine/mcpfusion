@@ -714,20 +714,42 @@ func (f *Fusion) DownloadDir() string {
 // - google_list_calendar_events
 // - google_list_files
 func (f *Fusion) RegisterTools() []global.ToolDefinition {
+	owned := f.buildTools()
+	tools := make([]global.ToolDefinition, 0, len(owned))
+	for i := range owned {
+		tools = append(tools, owned[i].def)
+	}
+	return tools
+}
+
+// ownedTool is a tool definition together with the configuration entry that
+// produced it, so callers need not infer the owner from the tool name.
+type ownedTool struct {
+	def global.ToolDefinition
+	// owner is the service key for endpoint and auth setup tools, or the
+	// command group key for command tools.
+	owner string
+	// isService is true when owner is a service key.
+	isService bool
+}
+
+// buildTools builds every configured tool with its owner. It is the body of
+// RegisterTools, including its logging, native prefix and metrics side effects.
+func (f *Fusion) buildTools() []ownedTool {
 	if f.config == nil {
 		if f.logger != nil {
 			f.logger.Warning("No configuration loaded, cannot register tools")
 		}
-		return []global.ToolDefinition{}
+		return []ownedTool{}
 	}
 
-	var tools []global.ToolDefinition
+	var tools []ownedTool
 
 	// Register service tools (existing)
 	for serviceName, service := range f.config.Services {
 		for _, endpoint := range service.Endpoints {
 			tool := f.createToolDefinition(serviceName, service, &endpoint)
-			tools = append(tools, tool)
+			tools = append(tools, ownedTool{def: tool, owner: serviceName, isService: true})
 		}
 	}
 
@@ -735,7 +757,7 @@ func (f *Fusion) RegisterTools() []global.ToolDefinition {
 	for serviceName, service := range f.config.Services {
 		if service.Auth.RequiresUserSetup() {
 			tool := f.createAuthSetupToolDefinition(serviceName, service)
-			tools = append(tools, tool)
+			tools = append(tools, ownedTool{def: tool, owner: serviceName, isService: true})
 			if f.logger != nil {
 				f.logger.Infof("Registered auth setup tool: %s", tool.Name)
 			}
@@ -747,13 +769,16 @@ func (f *Fusion) RegisterTools() []global.ToolDefinition {
 		for i := range commandGroup.Commands {
 			command := &commandGroup.Commands[i]
 			tool := f.createCommandToolDefinition(groupName, commandGroup, command)
-			tools = append(tools, tool)
+			tools = append(tools, ownedTool{def: tool, owner: groupName})
 		}
 	}
 
-	// Register native tool prefixes so auth middleware recognises them
+	// Register native tool prefixes so auth middleware recognises them. Command
+	// tools are named <group>_<id>, so each command group key is a prefix.
 	if f.nativeToolPrefixRegistrar != nil {
-		f.nativeToolPrefixRegistrar.RegisterNativeToolPrefix("command")
+		for groupName := range f.config.Commands {
+			f.nativeToolPrefixRegistrar.RegisterNativeToolPrefix(groupName)
+		}
 	}
 
 	// Register services with the shared metrics collector
@@ -1089,7 +1114,8 @@ func (f *Fusion) ServiceNames() []string {
 	return names
 }
 
-// CommandGroupNames returns a list of configured command group names
+// CommandGroupNames returns a list of configured command group names. The
+// order is unspecified.
 func (f *Fusion) CommandGroupNames() []string {
 	if f.config == nil {
 		return []string{}

@@ -297,3 +297,26 @@ func TestCommandGroupNames(t *testing.T) {
 		})
 	}
 }
+
+// prefixRecordingConfig is a config manager that records the native tool
+// prefixes Fusion registers.
+type prefixRecordingConfig struct {
+	config   *Config
+	prefixes []string
+}
+
+func (p *prefixRecordingConfig) Config() *Config { return p.config }
+
+func (p *prefixRecordingConfig) RegisterNativeToolPrefix(prefix string) {
+	p.prefixes = append(p.prefixes, prefix)
+}
+
+func TestRegisterTools_RegistersCommandGroupPrefixes(t *testing.T) {
+	cm := &prefixRecordingConfig{config: newCommandGroupTestFusion(t).config}
+	f, err := New(WithConfigManager(cm))
+	require.NoError(t, err)
+
+	f.RegisterTools()
+
+	assert.ElementsMatch(t, []string{"weather", "net_tools"}, cm.prefixes)
+}
