@@ -70,11 +70,11 @@ Create a simple command tool:
 }
 ```
 
-This creates an MCP tool called `command_exec` that executes shell commands.
+This creates an MCP tool called `basic_tools_exec` that executes shell commands.
 
 ### Using the Tool
 
-When an MCP client calls `command_exec`:
+When an MCP client calls `basic_tools_exec`:
 
 ```json
 {
@@ -119,7 +119,7 @@ Commands are configured in a separate `commands` section at the root level of yo
 }
 ```
 
-**Tool Naming**: MCP tools are named as `command_{id}` where `{id}` is the command's `id` field.
+**Tool Naming**: MCP tools are named as `{group_id}_{id}`, where `{group_id}` is the command group's key in the `commands` map and `{id}` is the command's `id` field. For example, group `group_id` with command `command_id` gives the tool `group_id_command_id`.
 
 ### Command Configuration Fields
 

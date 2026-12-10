@@ -7,15 +7,19 @@ package fusion
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"go.bison9.com/agent/toolspec"
 	"go.bison9.com/mcpfusion/global"
 )
 
+// commandToolServiceName is the ServiceName set in the TenantContext of a
+// command tool call. Command tools are not services; this keeps the value they
+// carried when they were named command_<id>.
+const commandToolServiceName = "command"
+
 // ToolSpecDefinitions converts every tool RegisterTools produces (endpoint tools,
-// <service>_auth_setup tools, and command_* tools) into transport-neutral
+// <service>_auth_setup tools, and <group>_<id> command tools) into transport-neutral
 // toolspec.ToolDefinition values for a host application.
 //
 // tenant is the caller's tenant hash: the underlying fusion handlers require a
@@ -25,19 +29,25 @@ import (
 // names are passed through unchanged — they already carry the service prefix
 // fusion assigned (e.g. "google_calendar_events_list").
 //
-// Security note: command_* tools execute local processes on the host; an
+// Security note: command tools execute local processes on the host; an
 // embedded host must gate exposure of these accordingly.
 func (f *Fusion) ToolSpecDefinitions(tenant string) []toolspec.ToolDefinition {
-	tools := f.RegisterTools()
+	tools := f.buildTools()
 	out := make([]toolspec.ToolDefinition, 0, len(tools))
-	serviceNames := f.serviceNamesLongestFirst()
 
 	for i := range tools {
-		td := tools[i]
-		service := serviceForToolName(td.Name, serviceNames)
+		td := tools[i].def
+		group := tools[i].owner
+		// Command tools are not services: their TenantContext carries the
+		// fixed commandToolServiceName (command handlers do not consult it),
+		// and they never take a service's RevealTogether.
+		service := commandToolServiceName
 		revealTogether := false
-		if svc := f.Service(service); svc != nil {
-			revealTogether = svc.RevealTogether
+		if tools[i].isService {
+			service = group
+			if svc := f.Service(service); svc != nil {
+				revealTogether = svc.RevealTogether
+			}
 		}
 		params := convertParameters(td.Parameters)
 		out = append(out, toolspec.ToolDefinition{
@@ -50,9 +60,10 @@ func (f *Fusion) ToolSpecDefinitions(tenant string) []toolspec.ToolDefinition {
 			Hints:     convertHints(td.Hints),
 			Handler:   f.wrapToolHandler(td.Handler, tenant, service),
 			// Group + RevealTogether let a discovery-aware host unlock all of a
-			// service's tools in one search. Group is the resolved service name;
-			// RevealTogether comes from the service's reveal_together config.
-			Group:          service,
+			// service's tools in one search. Group is the owning service key or
+			// command group key; RevealTogether comes from the service's
+			// reveal_together config.
+			Group:          group,
 			RevealTogether: revealTogether,
 		})
 	}
@@ -123,31 +134,6 @@ func (f *Fusion) wrapToolHandler(handler global.ToolHandler, tenant, service str
 	}
 }
 
-// serviceNamesLongestFirst returns configured service names ordered longest
-// first, so serviceForToolName matches the most specific prefix.
-func (f *Fusion) serviceNamesLongestFirst() []string {
-	names := f.ServiceNames()
-	sortByLengthDesc(names)
-	return names
-}
-
-// serviceForToolName resolves the owning service name for a tool by longest
-// matching "<service>_" prefix. command_* tools and any unmatched name fall back
-// to the first path segment before "_", which is a harmless label: endpoint
-// handlers overwrite ServiceName from their own config, and command handlers do
-// not consult it.
-func serviceForToolName(toolName string, serviceNamesLongestFirst []string) string {
-	for _, name := range serviceNamesLongestFirst {
-		if strings.HasPrefix(toolName, name+"_") {
-			return name
-		}
-	}
-	if idx := strings.IndexByte(toolName, '_'); idx > 0 {
-		return toolName[:idx]
-	}
-	return toolName
-}
-
 // convertHints maps fusion/global tool hints onto toolspec tool hints.
 func convertHints(h *global.ToolHints) *toolspec.ToolHints {
 	if h == nil {
@@ -158,15 +144,5 @@ func convertHints(h *global.ToolHints) *toolspec.ToolHints {
 		Destructive: h.Destructive,
 		Idempotent:  h.Idempotent,
 		OpenWorld:   h.OpenWorld,
-	}
-}
-
-// sortByLengthDesc sorts strings by descending length (stable enough for prefix
-// matching; ties keep input order).
-func sortByLengthDesc(s []string) {
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && len(s[j]) > len(s[j-1]); j-- {
-			s[j], s[j-1] = s[j-1], s[j]
-		}
 	}
 }

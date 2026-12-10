@@ -157,22 +157,55 @@ func TestToolSpecDefinitions_HandlerNilCtx(t *testing.T) {
 	assert.Equal(t, "ok", res.ForLLM)
 }
 
-func TestServiceForToolName(t *testing.T) {
-	names := []string{"microsoft365", "google"}
-	sortByLengthDesc(names)
+func TestToolSpecDefinitions_OwnerFromConfigNotName(t *testing.T) {
+	// The command tool net_tools_ping (group "net", command "tools_ping") has
+	// a name that also starts with the service key "net_tools".
+	f, err := New(WithConfig(&Config{
+		Services: map[string]*ServiceConfig{
+			"net_tools": {
+				Name:           "Net Tools",
+				BaseURL:        "http://127.0.0.1",
+				Auth:           AuthConfig{Type: AuthTypeNone},
+				RevealTogether: true,
+				Endpoints: []EndpointConfig{
+					{
+						ID:          "lookup",
+						Name:        "Lookup",
+						Description: "look up a host",
+						Method:      "GET",
+						Path:        "/lookup",
+						Response:    ResponseConfig{Type: ResponseTypeText},
+					},
+				},
+			},
+		},
+		Commands: map[string]*CommandGroupConfig{
+			"net": {
+				Name: "Net",
+				Commands: []CommandConfig{
+					{ID: "tools_ping", Name: "Ping", Description: "ping a host"},
+				},
+			},
+		},
+	}))
+	require.NoError(t, err)
+	defs := f.ToolSpecDefinitions("tenant-abc")
 
 	tests := []struct {
-		toolName string
-		want     string
+		tool           string
+		group          string
+		revealTogether bool
 	}{
-		{"google_calendar_events_list", "google"},
-		{"microsoft365_mail_read_inbox", "microsoft365"},
-		{"google_auth_setup", "google"},
-		{"command_deploy", "command"},
-		{"standalone", "standalone"},
+		{"net_tools_ping", "net", false},
+		{"net_tools_lookup", "net_tools", true},
 	}
 	for _, tt := range tests {
-		assert.Equal(t, tt.want, serviceForToolName(tt.toolName, names), tt.toolName)
+		t.Run(tt.tool, func(t *testing.T) {
+			def := findToolSpec(defs, tt.tool)
+			require.NotNil(t, def)
+			assert.Equal(t, tt.group, def.Group)
+			assert.Equal(t, tt.revealTogether, def.RevealTogether)
+		})
 	}
 }
 
