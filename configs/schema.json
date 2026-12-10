@@ -337,7 +337,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Unique identifier for the command (used in MCP tool name as command_{id})"
+          "description": "Unique identifier for the command (used in MCP tool name as {group}_{id}, where {group} is the command group key)"
         },
         "name": {
           "type": "string",

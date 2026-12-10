@@ -3,6 +3,29 @@
 Breaking changes to exported identifiers, signatures or behaviour, for the
 applications that import MCPFusion packages.
 
+## 0.4.17
+
+### Changed
+
+- **Breaking:** command tools are renamed from `command_<id>` to
+  `<group>_<id>`, where `<group>` is the command group's key in the
+  `commands` map. For example, a group `weather` with a command `weather`
+  was `command_weather` and is now `weather_weather`. The group key now works
+  as a tool name prefix the same way a service key does, so a host that grants
+  tools by prefix can grant a command group. To migrate, replace every
+  `command_<id>` tool name in clients, prompts, allow lists and tool grants
+  with `<group>_<id>`, and grant command groups by their group key.
+  In `ToolSpecDefinitions`, a command tool's `Group` was `command` for every
+  command tool and is now its group key; command tools never take a
+  service's `RevealTogether`. The native tool prefixes Fusion registers with
+  a config manager are now the command group keys instead of `command`.
+
+### Added
+
+- `(*Fusion).CommandGroupNames()` returns the keys of the loaded command
+  groups, like `ServiceNames()` does for services, in unspecified order; it
+  returns an empty slice when no configuration is loaded.
+
 ## 0.4.13
 
 ### Module path
