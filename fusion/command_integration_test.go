@@ -48,14 +48,14 @@ func TestKaliConfig_Nmap(t *testing.T) {
 
 	var nmapTool *global.ToolDefinition
 	for i := range tools {
-		if tools[i].Name == "command_nmap" {
+		if tools[i].Name == "kali_nmap" {
 			nmapTool = &tools[i]
 			break
 		}
 	}
 
 	if nmapTool == nil {
-		t.Fatal("command_nmap tool not found")
+		t.Fatal("kali_nmap tool not found")
 	}
 
 	// Test with basic scan

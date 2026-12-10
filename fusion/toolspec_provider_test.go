@@ -158,7 +158,7 @@ func TestToolSpecDefinitions_HandlerNilCtx(t *testing.T) {
 }
 
 func TestServiceForToolName(t *testing.T) {
-	names := []string{"microsoft365", "google"}
+	names := []string{"microsoft365", "google", "net", "net_tools"}
 	sortByLengthDesc(names)
 
 	tests := []struct {
@@ -168,7 +168,8 @@ func TestServiceForToolName(t *testing.T) {
 		{"google_calendar_events_list", "google"},
 		{"microsoft365_mail_read_inbox", "microsoft365"},
 		{"google_auth_setup", "google"},
-		{"command_deploy", "command"},
+		{"net_tools_ping", "net_tools"},
+		{"net_lookup", "net"},
 		{"standalone", "standalone"},
 	}
 	for _, tt := range tests {

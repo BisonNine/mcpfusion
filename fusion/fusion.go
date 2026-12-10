@@ -908,8 +908,8 @@ func (f *Fusion) createCommandToolDefinition(groupName string, commandGroup *Com
 		// Skip static parameters - they are not exposed to MCP
 		if param.Static {
 			if f.logger != nil {
-				f.logger.Debugf("Skipping static parameter '%s' in command_%s (will use default)",
-					param.Name, command.ID)
+				f.logger.Debugf("Skipping static parameter '%s' in %s_%s (will use default)",
+					param.Name, groupName, command.ID)
 			}
 			continue
 		}
@@ -960,8 +960,9 @@ func (f *Fusion) createCommandToolDefinition(groupName string, commandGroup *Com
 	// Create the tool handler
 	handler := f.createCommandToolHandler(commandGroup, command)
 
-	// Generate tool name: command_{id}
-	toolName := fmt.Sprintf("command_%s", command.ID)
+	// Generate tool name: {group}_{id}, so the group key works as a name prefix
+	// the same way a service key does for endpoint tools.
+	toolName := fmt.Sprintf("%s_%s", groupName, command.ID)
 
 	return global.ToolDefinition{
 		Name:        toolName,
@@ -1083,6 +1084,19 @@ func (f *Fusion) ServiceNames() []string {
 
 	names := make([]string, 0, len(f.config.Services))
 	for name := range f.config.Services {
+		names = append(names, name)
+	}
+	return names
+}
+
+// CommandGroupNames returns a list of configured command group names
+func (f *Fusion) CommandGroupNames() []string {
+	if f.config == nil {
+		return []string{}
+	}
+
+	names := make([]string, 0, len(f.config.Commands))
+	for name := range f.config.Commands {
 		names = append(names, name)
 	}
 	return names

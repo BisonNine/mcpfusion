@@ -15,7 +15,7 @@ import (
 )
 
 // ToolSpecDefinitions converts every tool RegisterTools produces (endpoint tools,
-// <service>_auth_setup tools, and command_* tools) into transport-neutral
+// <service>_auth_setup tools, and <group>_<id> command tools) into transport-neutral
 // toolspec.ToolDefinition values for a host application.
 //
 // tenant is the caller's tenant hash: the underlying fusion handlers require a
@@ -25,16 +25,16 @@ import (
 // names are passed through unchanged — they already carry the service prefix
 // fusion assigned (e.g. "google_calendar_events_list").
 //
-// Security note: command_* tools execute local processes on the host; an
+// Security note: command tools execute local processes on the host; an
 // embedded host must gate exposure of these accordingly.
 func (f *Fusion) ToolSpecDefinitions(tenant string) []toolspec.ToolDefinition {
 	tools := f.RegisterTools()
 	out := make([]toolspec.ToolDefinition, 0, len(tools))
-	serviceNames := f.serviceNamesLongestFirst()
+	groupNames := f.groupNamesLongestFirst()
 
 	for i := range tools {
 		td := tools[i]
-		service := serviceForToolName(td.Name, serviceNames)
+		service := serviceForToolName(td.Name, groupNames)
 		revealTogether := false
 		if svc := f.Service(service); svc != nil {
 			revealTogether = svc.RevealTogether
@@ -123,21 +123,21 @@ func (f *Fusion) wrapToolHandler(handler global.ToolHandler, tenant, service str
 	}
 }
 
-// serviceNamesLongestFirst returns configured service names ordered longest
-// first, so serviceForToolName matches the most specific prefix.
-func (f *Fusion) serviceNamesLongestFirst() []string {
-	names := f.ServiceNames()
+// groupNamesLongestFirst returns configured service and command group names
+// ordered longest first, so serviceForToolName matches the most specific prefix.
+func (f *Fusion) groupNamesLongestFirst() []string {
+	names := append(f.ServiceNames(), f.CommandGroupNames()...)
 	sortByLengthDesc(names)
 	return names
 }
 
-// serviceForToolName resolves the owning service name for a tool by longest
-// matching "<service>_" prefix. command_* tools and any unmatched name fall back
-// to the first path segment before "_", which is a harmless label: endpoint
+// serviceForToolName resolves the owning service or command group name for a
+// tool by longest matching "<name>_" prefix. Any unmatched name falls back to
+// the first path segment before "_", which is a harmless label: endpoint
 // handlers overwrite ServiceName from their own config, and command handlers do
 // not consult it.
-func serviceForToolName(toolName string, serviceNamesLongestFirst []string) string {
-	for _, name := range serviceNamesLongestFirst {
+func serviceForToolName(toolName string, namesLongestFirst []string) string {
+	for _, name := range namesLongestFirst {
 		if strings.HasPrefix(toolName, name+"_") {
 			return name
 		}
