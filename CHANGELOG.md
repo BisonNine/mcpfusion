@@ -3,6 +3,15 @@
 Breaking changes to exported identifiers, signatures or behaviour, for the
 applications that import MCPFusion packages.
 
+## 0.4.19
+
+### Added
+
+- A command's `document.filename` may use `{date}` and `{datetime}`, which
+  are replaced with the server's local time of the call as `YYYYMMDD` and
+  `YYYYMMDD-HHMM`. A command parameter called `date` or `datetime` still
+  takes precedence. See `docs/commands.md`, "Document Output".
+
 ## 0.4.18
 
 ### Added

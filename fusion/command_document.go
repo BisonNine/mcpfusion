@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"go.bison9.com/mcpfusion/global"
 )
@@ -25,6 +26,16 @@ const (
 // documentPlaceholderRe matches a "{name}" placeholder in a document file
 // name.
 var documentPlaceholderRe = regexp.MustCompile(`\{([^{}]*)\}`)
+
+// The placeholders a document file name may use besides parameter names,
+// with the layout of the time of the call each is replaced with.
+var documentTimePlaceholders = map[string]string{
+	"date":     "20060102",
+	"datetime": "20060102-1504",
+}
+
+// documentNow returns the time a document's name is stamped with.
+var documentNow = time.Now
 
 // documentNameUnsafeRe matches every run of characters a parameter value may
 // not put into a file name.
@@ -55,8 +66,8 @@ func (c *CommandConfig) validateDocument() error {
 		return fmt.Errorf("document.filename %q must be a file name, not a path", d.Filename)
 	}
 	for _, m := range documentPlaceholderRe.FindAllStringSubmatch(d.Filename, -1) {
-		if !c.hasParameter(m[1]) {
-			return fmt.Errorf("document.filename %q names {%s}, which is not a parameter of the command", d.Filename, m[1])
+		if _, ok := documentTimePlaceholders[m[1]]; !ok && !c.hasParameter(m[1]) {
+			return fmt.Errorf("document.filename %q names {%s}, which is not a parameter of the command, {date} or {datetime}", d.Filename, m[1])
 		}
 	}
 	switch d.Deliver {
@@ -90,11 +101,17 @@ func (c *CommandConfig) documentFor(args map[string]any, stdout string) global.D
 }
 
 // documentName fills the file name's placeholders from args, falling back
-// to each parameter's default. A value contributes only letters, digits,
-// "_" and "-", so an argument cannot add a path or an extension.
+// to each parameter's default. {date} and {datetime}, unless the command has
+// a parameter of that name, are the local time of the call as YYYYMMDD and
+// YYYYMMDD-HHMM. A value contributes only letters, digits, "_" and "-", so
+// an argument cannot add a path or an extension.
 func (c *CommandConfig) documentName(args map[string]any) string {
+	now := documentNow()
 	name := documentPlaceholderRe.ReplaceAllStringFunc(c.Document.Filename, func(match string) string {
 		param := match[1 : len(match)-1]
+		if layout, ok := documentTimePlaceholders[param]; ok && !c.hasParameter(param) {
+			return now.Format(layout)
+		}
 		value, ok := args[param]
 		if !ok || value == nil {
 			value = c.parameterDefault(param)

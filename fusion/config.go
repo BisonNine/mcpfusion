@@ -180,7 +180,9 @@ type CommandConfig struct {
 type CommandDocumentConfig struct {
 	// Filename is the suggested file name, with its extension. "{name}" is
 	// replaced with the value of the command parameter of that name, e.g.
-	// "weather-{location}.md".
+	// "weather-{location}.md". "{date}" and "{datetime}" are replaced with
+	// the local time of the call as YYYYMMDD and YYYYMMDD-HHMM, unless the
+	// command has a parameter of that name.
 	Filename string `json:"filename"`
 	// MimeType is the document's content type. Empty means it is taken
 	// from the file name's extension.
