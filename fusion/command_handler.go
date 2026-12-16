@@ -11,6 +11,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"go.bison9.com/mcpfusion/global"
 )
 
 // CommandHandler handles command execution for a specific command configuration
@@ -33,6 +35,14 @@ func NewCommandHandler(fusion *Fusion, commandGroup *CommandGroupConfig, command
 
 // Handle executes the command with provided arguments
 func (h *CommandHandler) Handle(ctx context.Context, args map[string]any) (string, error) {
+	text, _, err := h.HandleDocument(ctx, args)
+	return text, err
+}
+
+// HandleDocument executes the command like Handle and also returns its
+// standard output as a document when the command has a document block and
+// succeeded with output. The text is the same either way.
+func (h *CommandHandler) HandleDocument(ctx context.Context, args map[string]any) (string, []global.Document, error) {
 	// Extract control parameters
 	execConfig := h.buildExecutionConfig(args)
 
@@ -59,12 +69,18 @@ func (h *CommandHandler) Handle(ctx context.Context, args map[string]any) (strin
 
 	// Return error on timeout so MCP client knows it's not a normal success
 	if result.TimedOut {
-		return h.executor.FormatResponse(result),
+		return h.executor.FormatResponse(result), nil,
 			fmt.Errorf("command timed out after %d seconds (configured timeout limit reached)", execConfig.Timeout)
 	}
 
+	// A command that failed, or wrote nothing, has no document to deliver.
+	var documents []global.Document
+	if h.command.Document != nil && result.ExitCode == 0 && result.Error == nil && result.Stdout != "" {
+		documents = []global.Document{h.command.documentFor(args, result.Stdout)}
+	}
+
 	// Format and return response
-	return h.executor.FormatResponse(result), nil
+	return h.executor.FormatResponse(result), documents, nil
 }
 
 // buildExecutionConfig constructs execution configuration from parameters

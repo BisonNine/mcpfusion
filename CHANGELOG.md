@@ -3,6 +3,36 @@
 Breaking changes to exported identifiers, signatures or behaviour, for the
 applications that import MCPFusion packages.
 
+## 0.4.18
+
+### Added
+
+- A command can declare that its standard output is a document, with a new
+  optional `document` block in its configuration: `filename` (required;
+  `{name}` is replaced with the value of the command parameter `name`),
+  `mimeType` and `deliver` (`return`, `show` or `file`). See
+  `docs/commands.md`, "Document Output".
+- `ToolSpecDefinitions` sets `toolspec.ToolDefinition.Document` for such a
+  command, and its handler returns standard output in
+  `toolspec.Result.Documents` when the command succeeds with output. The
+  result's `ForLLM` is unchanged and complete, so a host that ignores
+  documents sees no difference. The MCP server's transports return the text
+  only, as before.
+- `global.ToolDefinition` has two new optional fields, `Document`
+  (`*global.DocumentOutput`) and `DocumentHandler`
+  (`global.DocumentToolHandler`), with the new type `global.Document`.
+  `(*CommandHandler).HandleDocument` is `Handle` plus the documents.
+  `CommandConfig` has the new field `Document`
+  (`*CommandDocumentConfig`).
+
+### Changed
+
+- Configuration validation now checks each command's `document` block and
+  fails on a missing or path-like `filename`, a placeholder that names no
+  parameter of the command, or an unknown `deliver`. Commands without the
+  block are not affected.
+- Requires `go.bison9.com/agent` v0.2.7.
+
 ## 0.4.17
 
 ### Changed

@@ -10,6 +10,7 @@ MCPFusion supports executing system commands and scripts through MCP tools. This
 - [Parameter Locations](#parameter-locations)
 - [Complete Examples](#complete-examples)
 - [Response Format](#response-format)
+- [Document Output](#document-output)
 - [Best Practices](#best-practices)
 - [Security Considerations](#security-considerations)
 
@@ -129,6 +130,7 @@ Commands are configured in a separate `commands` section at the root level of yo
 | `name` | string | Yes | Display name for the MCP tool |
 | `description` | string | Yes | Description shown to AI clients |
 | `parameters` | array | Yes | Array of parameter configurations |
+| `document` | object | No | Declares that the command's standard output is a document; see [Document Output](#document-output) |
 
 ## Parameter Locations
 
@@ -517,6 +519,53 @@ PORT    STATE SERVICE
 === STDERR ===
 (empty)
 ```
+
+## Document Output
+
+A command whose standard output is a finished document, such as a report in
+Markdown, can say so with a `document` block. A host that embeds MCPFusion
+through `ToolSpecDefinitions` (Agency, for example) can then save the
+document or deliver it to the user as a chat message or as a file, without
+the model copying it out.
+
+```json
+{
+  "id": "weather",
+  "name": "Weather",
+  "description": "Weather forecast for a location",
+  "document": {
+    "filename": "weather-{location}.md",
+    "mimeType": "text/markdown",
+    "deliver": "file"
+  },
+  "parameters": [
+    {"name": "executable", "type": "string", "location": "control", "default": "/usr/local/bin/weather", "static": true},
+    {"name": "location", "description": "City name", "type": "string", "required": true, "location": "argument"}
+  ]
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `filename` | string | Yes | Suggested file name, with its extension. `{name}` is replaced with the value of the command parameter `name` (or its default). It must be a file name, not a path. |
+| `mimeType` | string | No | Content type. When omitted it is taken from the file name's extension (`.md` is `text/markdown`). |
+| `deliver` | string | No | What the host does when a call does not say: `return` (the output goes to the model), `show` (the text is shown to the user) or `file` (it is sent to the user as a file). When omitted the host decides. |
+
+How it behaves:
+
+- The document is the command's standard output alone, without the exit
+  code, timing and stderr sections.
+- The text response is unchanged and still contains everything, so a client
+  that ignores documents sees no difference. The MCP server's own transports
+  return the text only.
+- No document is produced when the command fails, times out or writes
+  nothing to standard output.
+- A parameter value put into the file name keeps only letters, digits, `_`
+  and `-`; anything else becomes `-`. The host chooses the folder and may
+  change the name.
+- A `document` block with a missing or path-like `filename`, a placeholder
+  that names no parameter, or an unknown `deliver` fails configuration
+  validation.
 
 ## Best Practices
 
