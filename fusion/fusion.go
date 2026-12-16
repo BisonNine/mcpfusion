@@ -989,12 +989,19 @@ func (f *Fusion) createCommandToolDefinition(groupName string, commandGroup *Com
 	// the same way a service key does for endpoint tools.
 	toolName := fmt.Sprintf("%s_%s", groupName, command.ID)
 
-	return global.ToolDefinition{
+	def := global.ToolDefinition{
 		Name:        toolName,
 		Description: command.Description,
 		Parameters:  parameters,
 		Handler:     handler,
 	}
+	if command.Document != nil {
+		def.Document = &global.DocumentOutput{Deliver: command.Document.Deliver}
+		def.DocumentHandler = func(args map[string]any) (string, []global.Document, error) {
+			return NewCommandHandler(f, commandGroup, command).HandleDocument(context.Background(), args)
+		}
+	}
+	return def
 }
 
 // createCommandToolHandler creates a handler for command execution

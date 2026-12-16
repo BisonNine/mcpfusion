@@ -353,6 +353,28 @@
           "items": {
             "$ref": "#/definitions/ParameterConfig"
           }
+        },
+        "document": {
+          "type": "object",
+          "description": "Declares that the command's standard output is a document a host may save or deliver to the user",
+          "properties": {
+            "filename": {
+              "type": "string",
+              "description": "Suggested file name with its extension; {name} is replaced with the value of the command parameter of that name. A file name, not a path",
+              "pattern": "^[^/\\\\]+$"
+            },
+            "mimeType": {
+              "type": "string",
+              "description": "Content type; when omitted it is taken from the file name's extension"
+            },
+            "deliver": {
+              "type": "string",
+              "enum": ["return", "show", "file"],
+              "description": "What a host does with the document when a call does not say: return it to the model, show its text to the user, or send it to the user as a file"
+            }
+          },
+          "required": ["filename"],
+          "additionalProperties": false
         }
       },
       "required": ["id", "name", "description", "parameters"]
