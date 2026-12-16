@@ -169,6 +169,27 @@ type CommandConfig struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
 	Parameters  []ParameterConfig `json:"parameters"`
+
+	// Document, when set, declares that the command's standard output is a
+	// document (a report, an export) a host may save or deliver to the user.
+	Document *CommandDocumentConfig `json:"document,omitempty"`
+}
+
+// CommandDocumentConfig describes the document a command writes to its
+// standard output.
+type CommandDocumentConfig struct {
+	// Filename is the suggested file name, with its extension. "{name}" is
+	// replaced with the value of the command parameter of that name, e.g.
+	// "weather-{location}.md".
+	Filename string `json:"filename"`
+	// MimeType is the document's content type. Empty means it is taken
+	// from the file name's extension.
+	MimeType string `json:"mimeType,omitempty"`
+	// Deliver is what a host does with the document when a call does not
+	// say: "return" (the output goes to the model), "show" (its text is
+	// shown to the user) or "file" (it is sent to the user as a file).
+	// Empty leaves it to the host.
+	Deliver string `json:"deliver,omitempty"`
 }
 
 // TokenInvalidationConfig represents configuration for automatic token invalidation
@@ -619,6 +640,21 @@ func (c *Config) ValidateWithLogger(logger global.Logger) error {
 				logger.Errorf("Service validation failed for %s: %v", serviceName, err)
 			}
 			return fmt.Errorf("service %s: %w", serviceName, err)
+		}
+	}
+
+	for groupName, group := range c.Commands {
+		if group == nil {
+			continue
+		}
+		for i := range group.Commands {
+			command := &group.Commands[i]
+			if err := command.validateDocument(); err != nil {
+				if logger != nil {
+					logger.Errorf("Command validation failed for %s_%s: %v", groupName, command.ID, err)
+				}
+				return fmt.Errorf("command %s_%s: %w", groupName, command.ID, err)
+			}
 		}
 	}
 

@@ -23,7 +23,7 @@ const (
 
 	// version is bare semver. Build tooling reads this line; keep it a single
 	// one-line assignment.
-	version = "0.4.17"
+	version = "0.4.18"
 )
 
 // Build metadata, injected via ldflags:

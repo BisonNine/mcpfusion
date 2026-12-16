@@ -85,7 +85,37 @@ type ToolDefinition struct {
 	Parameters  []Parameter
 	Handler     ToolHandler
 	Hints       *ToolHints
+
+	// Document declares that the tool returns its output as a document as
+	// well as in its text; nil means it does not. A tool that sets it also
+	// sets DocumentHandler.
+	Document *DocumentOutput
+	// DocumentHandler runs the tool like Handler and also returns the
+	// documents it produced. Its text is the same as Handler's and is
+	// complete without the documents.
+	DocumentHandler DocumentToolHandler
 }
+
+// Document is one file a tool produced. The tool supplies the content and
+// suggests a name; the host decides where the file goes.
+type Document struct {
+	// Name is the suggested file name, with its extension.
+	Name string
+	// MIMEType is the content type.
+	MIMEType string
+	// Data is the content.
+	Data []byte
+}
+
+// DocumentOutput is a tool's declaration that it returns a document.
+type DocumentOutput struct {
+	// Deliver is the delivery the tool asks a host for when a call names
+	// none: "return", "show" or "file", or "" for the host's default.
+	Deliver string
+}
+
+// DocumentToolHandler is a tool handler that also returns documents.
+type DocumentToolHandler func(options map[string]any) (string, []Document, error)
 
 // ToolHandler defines the function signature for our tool handler
 type ToolHandler func(options map[string]any) (string, error)

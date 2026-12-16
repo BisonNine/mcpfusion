@@ -50,6 +50,10 @@ func (f *Fusion) ToolSpecDefinitions(tenant string) []toolspec.ToolDefinition {
 			}
 		}
 		params := convertParameters(td.Parameters)
+		var document *toolspec.DocumentOutput
+		if td.Document != nil && td.DocumentHandler != nil {
+			document = &toolspec.DocumentOutput{Deliver: td.Document.Deliver}
+		}
 		out = append(out, toolspec.ToolDefinition{
 			Name:        td.Name,
 			Description: td.Description,
@@ -58,7 +62,8 @@ func (f *Fusion) ToolSpecDefinitions(tenant string) []toolspec.ToolDefinition {
 			// the "use the already-built schema" contract embedded hosts expect.
 			RawSchema: toolspec.ParametersToSchema(params),
 			Hints:     convertHints(td.Hints),
-			Handler:   f.wrapToolHandler(td.Handler, tenant, service),
+			Handler:   f.wrapToolHandler(td.Handler, td.DocumentHandler, tenant, service),
+			Document:  document,
 			// Group + RevealTogether let a discovery-aware host unlock all of a
 			// service's tools in one search. Group is the owning service key or
 			// command group key; RevealTogether comes from the service's
@@ -103,7 +108,7 @@ func convertParameters(params []global.Parameter) []toolspec.Parameter {
 // injects a *TenantContext (fusion requires one even for auth:none) and threads
 // the call context to fusion's contextAwareHandler via the "__mcp_context" key it
 // expects, then maps the (string, error) return onto a *toolspec.Result.
-func (f *Fusion) wrapToolHandler(handler global.ToolHandler, tenant, service string) toolspec.ToolHandler {
+func (f *Fusion) wrapToolHandler(handler global.ToolHandler, documentHandler global.DocumentToolHandler, tenant, service string) toolspec.ToolHandler {
 	return func(call *toolspec.ToolCall) (*toolspec.Result, error) {
 		ctx := call.Ctx
 		if ctx == nil {
@@ -124,8 +129,21 @@ func (f *Fusion) wrapToolHandler(handler global.ToolHandler, tenant, service str
 		}
 		options["__mcp_context"] = ctx
 
-		out, err := handler(options)
+		var (
+			out       string
+			documents []global.Document
+			err       error
+		)
+		if documentHandler != nil {
+			out, documents, err = documentHandler(options)
+		} else {
+			out, err = handler(options)
+		}
 		result := &toolspec.Result{ForLLM: out}
+		for _, d := range documents {
+			result.Documents = append(result.Documents,
+				toolspec.Document{Name: d.Name, MIMEType: d.MIMEType, Data: d.Data})
+		}
 		if err != nil {
 			result.IsError = true
 			result.Err = err
