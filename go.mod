@@ -3,12 +3,12 @@ module go.bison9.com/mcpfusion
 go 1.27.4
 
 require (
-	github.com/itchyny/gojq v0.12.20
+	github.com/itchyny/gojq v0.12.21
 	github.com/joho/godotenv v1.5.1
-	github.com/mark3labs/mcp-go v1.8.0
+	github.com/mark3labs/mcp-go v1.9.0
 	github.com/stretchr/testify v1.11.1
 	github.com/tenebris-tech/mlogger v0.0.5
-	go.bison9.com/agent v0.2.7-0.20261216003209-3bf21a9e298c
+	go.bison9.com/agent v0.2.7
 	go.etcd.io/bbolt v1.5.1
 )
 
@@ -23,5 +23,6 @@ require (
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
+	golang.org/x/time v0.16.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
