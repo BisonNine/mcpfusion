@@ -8,6 +8,7 @@ package fusion
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -95,6 +96,36 @@ func TestCommandDocument_NameUsesParameterDefault(t *testing.T) {
 	require.Len(t, res.Documents, 1)
 	assert.Equal(t, "weather-Toronto.md", res.Documents[0].Name)
 	assert.Equal(t, "text/x-custom", res.Documents[0].MIMEType)
+}
+
+func TestCommandDocument_NameUsesDateAndDatetime(t *testing.T) {
+	saved := documentNow
+	documentNow = func() time.Time { return time.Date(2026, 3, 7, 9, 5, 42, 0, time.Local) }
+	t.Cleanup(func() { documentNow = saved })
+
+	tests := []struct {
+		name     string
+		filename string
+		extra    *ParameterConfig
+		args     map[string]any
+		want     string
+	}{
+		{"date", "weather-{city}-{date}.md", nil, nil, "weather-Toronto-20260307.md"},
+		{"datetime", "weather-{datetime}.md", nil, nil, "weather-20260307-0905.md"},
+		{"both", "{date}_{datetime}.md", nil, nil, "20260307_20260307-0905.md"},
+		{"a parameter called date wins", "weather-{date}.md",
+			&ParameterConfig{Name: "date", Type: ParameterTypeString, Location: ParameterLocationEnvironment},
+			map[string]any{"date": "tomorrow"}, "weather-tomorrow.md"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := documentTestCommand("forecast", &CommandDocumentConfig{Filename: tt.filename})
+			if tt.extra != nil {
+				cmd.Parameters = append(cmd.Parameters, *tt.extra)
+			}
+			assert.Equal(t, tt.want, cmd.documentName(tt.args))
+		})
+	}
 }
 
 func TestCommandDocument_NoneWithoutTheBlock(t *testing.T) {
@@ -185,6 +216,7 @@ func TestCommandDocument_Validation(t *testing.T) {
 		{"no filename", &CommandDocumentConfig{Filename: "  "}, "document.filename is required"},
 		{"a path", &CommandDocumentConfig{Filename: "out/weather.md"}, "must be a file name, not a path"},
 		{"a windows path", &CommandDocumentConfig{Filename: `out\weather.md`}, "must be a file name, not a path"},
+		{"date placeholders", &CommandDocumentConfig{Filename: "weather-{city}-{date}-{datetime}.md"}, ""},
 		{"unknown placeholder", &CommandDocumentConfig{Filename: "weather-{town}.md"}, "{town}, which is not a parameter"},
 		{"bad deliver", &CommandDocumentConfig{Filename: "weather.md", Deliver: "email"}, `document.deliver "email"`},
 	}

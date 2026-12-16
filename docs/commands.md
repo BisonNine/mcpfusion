@@ -547,7 +547,7 @@ the model copying it out.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `filename` | string | Yes | Suggested file name, with its extension. `{name}` is replaced with the value of the command parameter `name` (or its default). It must be a file name, not a path. |
+| `filename` | string | Yes | Suggested file name, with its extension. `{name}` is replaced with the value of the command parameter `name` (or its default). `{date}` and `{datetime}` are replaced with the server's local time of the call as `YYYYMMDD` and `YYYYMMDD-HHMM` (e.g. `weather-{location}-{date}.md`), unless the command has a parameter of that name. It must be a file name, not a path. |
 | `mimeType` | string | No | Content type. When omitted it is taken from the file name's extension (`.md` is `text/markdown`). |
 | `deliver` | string | No | What the host does when a call does not say: `return` (the output goes to the model), `show` (the text is shown to the user) or `file` (it is sent to the user as a file). When omitted the host decides. |
 
@@ -564,7 +564,7 @@ How it behaves:
   and `-`; anything else becomes `-`. The host chooses the folder and may
   change the name.
 - A `document` block with a missing or path-like `filename`, a placeholder
-  that names no parameter, or an unknown `deliver` fails configuration
+  that names no parameter and is not `{date}` or `{datetime}`, or an unknown `deliver` fails configuration
   validation.
 
 ## Best Practices
