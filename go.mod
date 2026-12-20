@@ -5,10 +5,10 @@ go 1.27.4
 require (
 	github.com/itchyny/gojq v0.12.21
 	github.com/joho/godotenv v1.5.1
-	github.com/mark3labs/mcp-go v1.9.0
+	github.com/mark3labs/mcp-go v1.10.0
 	github.com/stretchr/testify v1.11.1
 	github.com/tenebris-tech/mlogger v0.0.5
-	go.bison9.com/agent v0.2.7
+	go.bison9.com/agent v0.2.9
 	go.etcd.io/bbolt v1.5.1
 )
 
