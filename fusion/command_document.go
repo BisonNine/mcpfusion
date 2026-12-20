@@ -101,7 +101,7 @@ func (c *CommandConfig) documentFor(args map[string]any, stdout string) global.D
 }
 
 // documentName fills the file name's placeholders from args, falling back
-// to each parameter's default. {date} and {datetime}, unless the command has
+// to each parameter's default; a static parameter always uses its default. {date} and {datetime}, unless the command has
 // a parameter of that name, are the local time of the call as YYYYMMDD and
 // YYYYMMDD-HHMM. A value contributes only letters, digits, "_" and "-", so
 // an argument cannot add a path or an extension.
@@ -112,7 +112,11 @@ func (c *CommandConfig) documentName(args map[string]any) string {
 		if layout, ok := documentTimePlaceholders[param]; ok && !c.hasParameter(param) {
 			return now.Format(layout)
 		}
-		value, ok := args[param]
+		var value any
+		var ok bool
+		if !c.isStatic(param) {
+			value, ok = args[param]
+		}
 		if !ok || value == nil {
 			value = c.parameterDefault(param)
 		}
@@ -122,6 +126,17 @@ func (c *CommandConfig) documentName(args map[string]any) string {
 		return strings.Trim(documentNameUnsafeRe.ReplaceAllString(fmt.Sprint(value), "-"), "-")
 	})
 	return name
+}
+
+// isStatic reports whether the parameter called name is static, so its value
+// comes from the configuration and never from the arguments.
+func (c *CommandConfig) isStatic(name string) bool {
+	for i := range c.Parameters {
+		if c.Parameters[i].Name == name {
+			return c.Parameters[i].Static
+		}
+	}
+	return false
 }
 
 // parameterDefault returns the default of the parameter called name, or nil.

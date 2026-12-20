@@ -91,6 +91,10 @@ func (h *HTTPHandler) Handle(ctx context.Context, args map[string]any) (string, 
 	// supplied as "" or null by the LLM are treated as not provided.
 	stripEmptyArgs(args)
 
+	// A static parameter takes its value from the configuration alone; drop
+	// any value the caller sent for it so no later step can read it.
+	dropStaticArgs(h.endpoint.Parameters, args)
+
 	// Process time tokens in parameter values
 	timeTokenProcessor := NewTimeTokenProcessor(WithLogger(h.fusion.logger))
 	args = timeTokenProcessor.ProcessParameterArgs(args)
@@ -403,6 +407,17 @@ func (h *HTTPHandler) Handle(ctx context.Context, args map[string]any) (string, 
 	}
 
 	return result, nil
+}
+
+// dropStaticArgs removes from args the value of every static parameter. The
+// static parameter's configured default is applied later, as for any
+// parameter the caller left out.
+func dropStaticArgs(params []ParameterConfig, args map[string]any) {
+	for _, p := range params {
+		if p.Static {
+			delete(args, p.Name)
+		}
+	}
 }
 
 // hasFileParams returns true if any parameter with location "file" or "filepath" has a non-empty value in args.
