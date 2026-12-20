@@ -312,6 +312,42 @@ type ParameterConfig struct {
 	FileNameParam string            `json:"fileNameParam,omitempty"` // For file-location params: name of another param that provides the Content-Disposition filename
 }
 
+// validationKeys are the JSON names of the ValidationConfig fields. They are
+// read only inside a parameter's "validation" object.
+var validationKeys = []string{"enum", "format", "maxLength", "maximum", "minLength", "minimum", "pattern"}
+
+// UnmarshalJSON refuses a parameter that puts a validation rule beside
+// "validation" instead of inside it, where it would be silently ignored.
+func (p *ParameterConfig) UnmarshalJSON(data []byte) error {
+	type plain ParameterConfig
+	var aux plain
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	var misplaced []string
+	for _, key := range validationKeys {
+		if _, found := fields[key]; found {
+			misplaced = append(misplaced, `"`+key+`"`)
+		}
+	}
+	switch len(misplaced) {
+	case 0:
+	case 1:
+		return fmt.Errorf(`parameter %s: %s is not read there; put it inside "validation"`, aux.Name, misplaced[0])
+	default:
+		return fmt.Errorf(`parameter %s: %s are not read there; put them inside "validation"`,
+			aux.Name, strings.Join(misplaced, ", "))
+	}
+
+	*p = ParameterConfig(aux)
+	return nil
+}
+
 // ValidationConfig represents validation rules for a parameter
 type ValidationConfig struct {
 	Pattern   string   `json:"pattern,omitempty"`
@@ -651,7 +687,11 @@ func (c *Config) ValidateWithLogger(logger global.Logger) error {
 		}
 		for i := range group.Commands {
 			command := &group.Commands[i]
-			if err := command.validateDocument(); err != nil {
+			err := command.validateParameters()
+			if err == nil {
+				err = command.validateDocument()
+			}
+			if err != nil {
 				if logger != nil {
 					logger.Errorf("Command validation failed for %s_%s: %v", groupName, command.ID, err)
 				}
@@ -1192,10 +1232,48 @@ func (p *ParameterConfig) ValidateWithLogger(serviceName, endpointID string, log
 		}
 	}
 
+	if err := p.validateDefault(formatAny); err != nil {
+		if logger != nil {
+			logger.Errorf("Service %s: endpoint %s parameter %s: %v", serviceName, endpointID, p.Name, err)
+		}
+		return err
+	}
+
 	if logger != nil {
 		logger.Debugf("Service %s: endpoint %s parameter %s validation completed successfully", serviceName, endpointID, p.Name)
 	}
 
+	return nil
+}
+
+// validateDefault refuses a default that is not in the parameter's enum, so
+// a call that relies on the default cannot send a value the parameter itself
+// would refuse. format is how the tool kind turns a value into the string it
+// uses.
+func (p *ParameterConfig) validateDefault(format func(any) string) error {
+	if p.Default == nil {
+		return nil
+	}
+	if err := checkEnum(*p, p.Default, format); err != nil {
+		return fmt.Errorf("default: %w", err)
+	}
+	return nil
+}
+
+// validateParameters checks each parameter's validation rules (a pattern
+// that compiles, sensible lengths) and that its default is in its enum.
+func (c *CommandConfig) validateParameters() error {
+	for i := range c.Parameters {
+		param := &c.Parameters[i]
+		if param.Validation != nil {
+			if err := param.Validation.Validate(); err != nil {
+				return fmt.Errorf("parameter %s: %w", param.Name, err)
+			}
+		}
+		if err := param.validateDefault(commandValueString); err != nil {
+			return fmt.Errorf("parameter %s: %w", param.Name, err)
+		}
+	}
 	return nil
 }
 

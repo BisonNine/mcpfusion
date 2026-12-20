@@ -33,6 +33,47 @@ applications that import MCPFusion packages.
   exit codes. Migration: a host or prompt that read `Status: Failed` or the
   exit code from a successful result must treat the error result as the
   failure; the same text is in the error.
+- **BREAKING** A command tool now applies a parameter's `validation.pattern`,
+  `validation.minLength` and `validation.maxLength` to the caller's argument
+  before the command runs, with the validator endpoint tools use (`enum` was
+  already applied). A call that breaks one fails with a
+  `*fusion.ValidationError` reading, for example, `validation failed for
+  parameter code: value does not match pattern: ^[A-Z]{4}$ (value: cyyz)`.
+  As for endpoint tools, `pattern` and the lengths apply to strings, an
+  ISO date given for the pattern `^\d{8}$` is converted to `YYYYMMDD`, and
+  absent, empty and static arguments are not checked. `minimum`, `maximum`
+  and `format` remain hints, unchecked for both kinds. Migration: correct
+  the rule, or the call.
+- **BREAKING** Configuration loading now fails on a parameter that has
+  `enum`, `pattern`, `minLength`, `maxLength`, `minimum`, `maximum` or
+  `format` beside `validation` instead of inside it, where it was silently
+  ignored. The error reads, for example, `parameter order: "enum" is not
+  read there; put it inside "validation"`. Migration: move the key into the
+  parameter's `validation` object (it is then enforced), or delete it.
+- **BREAKING** Configuration loading now fails on a parameter, of an endpoint
+  or a command, whose `default` is not one of its `validation.enum` values,
+  for example `default: validation failed for parameter orderBy: value must be
+  one of: ... (value: modifiedTime desc)`. For a command parameter it also
+  fails on a `validation.pattern` that does not compile or inconsistent
+  lengths, as it already did for endpoint parameters. Migration: add the
+  default to the enum or change the default.
+- `configs/microsoft365.json`: `showAs`, `importance` and
+  `onlineMeetingProvider` now have their allowed values under `validation`,
+  so they are published in the tool schema and enforced. The `$orderby`
+  parameters lose their top-level list, which was ignored and was narrower
+  than what Microsoft Graph accepts; their descriptions give examples
+  instead, and any value is still passed through.
+- `configs/trello.json`: `trello_get_board_lists` `filter` now enforces
+  `all`, `closed`, `none` or `open`. The ignored lists on
+  `trello_get_member_boards` `filter` (which takes a comma-separated list)
+  and `trello_create_label` `color` are removed and described instead; any
+  value is still passed through.
+- `configs/google-workspace.json`: the Drive `orderBy` enum now holds every
+  sort key Google documents, including `name_natural`, each also with
+  ` desc`. A call with `modifiedTime desc` (the default) or another
+  descending order was refused before.
+- `configs/schema.json` no longer lists `enum` and `pattern` as parameter
+  properties; they belong in `validation`.
 
 ## 0.4.20
 

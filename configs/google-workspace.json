@@ -1096,7 +1096,7 @@
             },
             {
               "name": "orderBy",
-              "description": "Order files by field",
+              "description": "Order files by field, ascending; add \" desc\" to reverse (e.g. modifiedTime desc)",
               "type": "string",
               "required": false,
               "location": "query",
@@ -1104,15 +1104,27 @@
               "validation": {
                 "enum": [
                   "createdTime",
+                  "createdTime desc",
                   "folder",
+                  "folder desc",
                   "modifiedByMeTime",
+                  "modifiedByMeTime desc",
                   "modifiedTime",
+                  "modifiedTime desc",
                   "name",
+                  "name desc",
+                  "name_natural",
+                  "name_natural desc",
                   "quotaBytesUsed",
+                  "quotaBytesUsed desc",
                   "recency",
+                  "recency desc",
                   "sharedWithMeTime",
+                  "sharedWithMeTime desc",
                   "starred",
-                  "viewedByMeTime"
+                  "starred desc",
+                  "viewedByMeTime",
+                  "viewedByMeTime desc"
                 ]
               }
             }

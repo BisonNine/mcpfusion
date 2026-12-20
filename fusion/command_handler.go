@@ -44,11 +44,11 @@ func (h *CommandHandler) Handle(ctx context.Context, args map[string]any) (strin
 // standard output as a document when the command has a document block and
 // succeeded with output. The text is the same either way.
 func (h *CommandHandler) HandleDocument(ctx context.Context, args map[string]any) (string, []global.Document, error) {
-	// Refuse an argument the tool does not define, or a value outside a
-	// declared enum, before anything runs.
+	// Refuse an argument the tool does not define, or a value its
+	// parameter's validation rules reject, before anything runs.
 	err := h.checkArgumentNames(args)
 	if err == nil {
-		err = h.checkEnums(args)
+		err = h.checkValidation(args)
 	}
 	if err != nil {
 		if h.fusion.logger != nil {
@@ -141,20 +141,24 @@ func (h *CommandHandler) checkArgumentNames(args map[string]any) error {
 		strings.Join(unknown, ", "), takes)
 }
 
-// checkEnums checks each supplied argument against its parameter's declared
-// enum, compared as the string the command would receive. An absent argument
-// is not checked; its default, if any, is used as configured. A static
-// parameter is not checked: the caller's value for it is never used.
-func (h *CommandHandler) checkEnums(args map[string]any) error {
+// checkValidation applies each supplied argument's validation rules
+// (pattern, length and enum), with the validator endpoint tools use. The enum
+// is compared as the string the command would receive. An absent argument is
+// not checked; its default, if any, is used as configured. A static parameter
+// is not checked: the caller's value for it is never used. Like the endpoint
+// validator, it may rewrite an argument in args (an ISO date given for a
+// YYYYMMDD pattern).
+func (h *CommandHandler) checkValidation(args map[string]any) error {
+	validator := NewValidator(WithLogger(h.fusion.logger))
 	for _, param := range h.command.Parameters {
-		if param.Static {
+		if param.Static || param.Validation == nil {
 			continue
 		}
 		value, exists := lookupArg(args, param.Name)
 		if !exists {
 			continue
 		}
-		if err := checkEnum(param, value, h.valueToString); err != nil {
+		if err := validator.applyValidationRules(param, value, args, commandValueString); err != nil {
 			return err
 		}
 	}
@@ -350,8 +354,13 @@ func (h *CommandHandler) handleStdinParameter(config *ExecutionConfig, value any
 	config.Stdin = h.valueToString(value)
 }
 
-// valueToString converts a value to string
+// valueToString converts a value to the string the command receives.
 func (h *CommandHandler) valueToString(value any) string {
+	return commandValueString(value)
+}
+
+// commandValueString converts a value to the string a command receives.
+func commandValueString(value any) string {
 	if value == nil {
 		return ""
 	}

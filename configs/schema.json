@@ -206,14 +206,6 @@
           "type": "boolean",
           "description": "If true, parameter uses default value and is not exposed to MCP clients"
         },
-        "enum": {
-          "type": "array",
-          "description": "List of allowed values"
-        },
-        "pattern": {
-          "type": "string",
-          "description": "Regular expression pattern for validation"
-        },
         "examples": {
           "type": "array",
           "description": "Example values for the parameter"

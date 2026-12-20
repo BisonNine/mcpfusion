@@ -515,23 +515,37 @@ Use curly braces for path placeholders:
 - `enum`: List of valid values
 - `format`: Format hint (email, date, uri, etc.)
 
-All of these are published in the tool's schema. On an endpoint call,
-`pattern`, `minLength`, `maxLength` and `enum` are checked before any request
-is sent; `minimum`, `maximum` and `format` are hints only. On a command call
-only `enum` is checked (see `docs/commands.md`, "Validate Input").
+All of these are published in the tool's schema. On an endpoint or command
+call, `pattern`, `minLength`, `maxLength` and `enum` are checked before any
+request is sent or command runs, by the same validator; `minimum`, `maximum`
+and `format` are hints only. `pattern` and the lengths apply to string values.
+A static parameter is not checked on a call: its value is the configuration's
+own.
 
-A value outside `enum` is refused with an error that names the parameter, the
-value given and the allowed values, for example:
+A value that breaks a rule is refused with an error that names the parameter,
+the rule and the value given, for example:
 
 ```
 validation failed for parameter style: value must be one of: plain, loud (value: weird)
+validation failed for parameter code: value does not match pattern: ^[A-Z]{4}$ (value: cyyz)
+validation failed for parameter note: value length 1 is less than minimum 2 (value: a)
 ```
 
-The match is exact and case-sensitive, on the value's text (a number `2` and a
-string `"2"` are the same). An absent or empty optional parameter is not
-checked; its `default` is used as configured, so make sure a default is one of
-the allowed values. `enum` must be inside `validation`; an `enum` at the
-parameter's top level is ignored.
+The `enum` match is exact and case-sensitive, on the value's text (a number
+`2` and a string `"2"` are the same). An absent or empty optional parameter is
+not checked; its `default` is used as configured.
+
+The configuration is refused when it loads if:
+
+- a parameter has `enum`, `pattern`, `minLength`, `maxLength`, `minimum`,
+  `maximum` or `format` beside `validation` instead of inside it, where it
+  would be ignored. The error names the parameter and the keys, for example
+  `parameter order: "enum" is not read there; put it inside "validation"`;
+- a parameter's `default` is not one of its `enum` values, for example
+  `default: validation failed for parameter order: value must be one of: asc,
+  desc (value: name desc)`;
+- a `pattern` does not compile, or `minLength` is negative or greater than
+  `maxLength` (for command parameters too).
 
 ### Static Parameters
 

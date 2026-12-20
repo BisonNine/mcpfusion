@@ -70,7 +70,7 @@ func (v *Validator) ValidateParameters(params []ParameterConfig, args map[string
 
 		// Apply additional validation rules
 		if param.Validation != nil {
-			if err := v.applyValidationRules(param, value, args); err != nil {
+			if err := v.applyValidationRules(param, value, args, formatAny); err != nil {
 				if v.logger != nil {
 					v.logger.Errorf("Validation rule failed for parameter %s: %v", param.Name, err)
 				}
@@ -153,9 +153,17 @@ func (v *Validator) validateType(param ParameterConfig, value any) error {
 	return nil
 }
 
-// applyValidationRules applies additional validation rules to a parameter
-// It may modify the args map to auto-convert compatible date formats
-func (v *Validator) applyValidationRules(param ParameterConfig, value any, args map[string]any) error {
+// formatAny is how an endpoint tool turns a value into the string it sends.
+func formatAny(value any) string {
+	return fmt.Sprintf("%v", value)
+}
+
+// applyValidationRules applies the parameter's validation rules (pattern,
+// length and enum) to value. Endpoint and command tools both use it; format
+// is how the tool kind turns a value into the string it uses, for the enum
+// comparison. It may modify the args map to auto-convert compatible date
+// formats.
+func (v *Validator) applyValidationRules(param ParameterConfig, value any, args map[string]any, format func(any) string) error {
 	validation := param.Validation
 
 	// Pattern validation for strings
@@ -203,7 +211,7 @@ func (v *Validator) applyValidationRules(param ParameterConfig, value any, args 
 	}
 
 	// Enum validation
-	if err := checkEnum(param, value, func(v any) string { return fmt.Sprintf("%v", v) }); err != nil {
+	if err := checkEnum(param, value, format); err != nil {
 		return err
 	}
 

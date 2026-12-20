@@ -646,7 +646,9 @@ Specify full paths to executables for security and predictability:
 
 ### 4. Validate Input
 
-Restrict a parameter to a fixed set of values with `validation.enum`:
+Restrict what a caller may pass with the parameter's `validation` rules:
+`enum` (a fixed set of values), `pattern` (a regular expression) and
+`minLength`/`maxLength`:
 
 ```json
 {
@@ -660,24 +662,30 @@ Restrict a parameter to a fixed set of values with `validation.enum`:
 }
 ```
 
-The allowed values are published in the tool's schema, and a call with any
-other value is refused before the command runs, with an error that names the
-parameter, the value given and the allowed values:
+The rules are published in the tool's schema, and a call that breaks one is
+refused before the command runs, with an error that names the parameter, the
+rule and the value given:
 
 ```
 validation failed for parameter style: value must be one of: plain, loud (value: weird)
+validation failed for parameter code: value does not match pattern: ^[A-Z]{4}$ (value: cyyz)
 ```
 
-The match is exact and case-sensitive, on the value as the command would
-receive it (a number `2` and a string `"2"` are the same). An argument that is
-absent or empty is not checked: the default is used as configured, so make
-sure a default is one of the allowed values. `enum` must be inside
-`validation`; an `enum` at the parameter's top level is ignored.
+Command tools use the validator endpoint tools use, so the rules behave the
+same way (see `docs/config.md`, "Validation Rules"). The `enum` match is exact
+and case-sensitive, on the value as the command would receive it (a number
+`2` and a string `"2"` are the same); `pattern` and the lengths apply to
+string values. An argument that is absent or empty is not checked: the
+default is used as configured. A static parameter is not checked, since
+callers cannot set it.
 
-The other `validation` rules (`pattern`, `minLength`, `maxLength`, `minimum`,
-`maximum`, `format`) are published in the schema as hints to the model but are
-not checked on a command call, so do not rely on them to keep dangerous input
-away from a command.
+The rules must be inside `validation`: a configuration with `enum`, `pattern`
+or another rule at the parameter's top level is refused when it loads, as is
+a `default` that is not one of the `enum` values.
+
+`minimum`, `maximum` and `format` are published in the schema as hints to the
+model but are not checked, on command or endpoint calls, so do not rely on
+them to keep dangerous input away from a command.
 
 ### 5. Document Parameters Clearly
 
@@ -770,7 +778,9 @@ Safe command configuration template:
       "name": "safe_param",
       "type": "string",
       "location": "argument",
-      "pattern": "^[a-zA-Z0-9._-]+$",
+      "validation": {
+        "pattern": "^[a-zA-Z0-9._-]+$"
+      },
       "required": true
     },
     {
