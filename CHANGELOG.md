@@ -5,7 +5,31 @@ applications that import MCPFusion packages.
 
 ## 0.4.20
 
+### Security
+
+- A parameter marked `"static": true` now always takes the value in the
+  configuration file. A caller could previously replace it by sending an
+  argument of the same name, even though static parameters are hidden from the
+  tool's schema: for a command tool, that included the program to run
+  (`executable`), its `timeout`, shell use, static arguments, and static
+  environment values; for an API tool, a static body field, file path, or file
+  name in a multipart (file upload) request, so a caller could have a
+  different local file read and uploaded. A command tool now refuses such a
+  call (see the next entry); an API tool ignores the caller's value and sends
+  the configured one.
+
 ### Changed
+
+- **BREAKING** A command tool now refuses a call carrying an argument it does
+  not define, before the command runs. This includes the name of a static
+  parameter, which is not one of the tool's arguments. The error names every
+  such argument and lists the accepted ones, for example `validation failed
+  for argument colour: not a parameter of this tool (accepted: name, note)`.
+  Such arguments used to be accepted and ignored (or, for a static parameter,
+  used). An argument whose value is `null` or an empty string counts as
+  absent and is not refused. Migration: remove the argument from the call, or
+  define it as a parameter in the command's configuration. API tools are
+  unchanged and still ignore arguments they do not define.
 
 - **BREAKING** A command tool now refuses a call whose argument is not one of
   the values in its parameter's `validation.enum`, before the command runs.

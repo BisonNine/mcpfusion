@@ -569,7 +569,9 @@ Static parameters are fixed values that are not exposed to MCP clients. They are
 **Important Notes:**
 - Static parameters **MUST** have a `default` value
 - They are not visible in the MCP tool schema
-- Users cannot provide or override these values
+- Users cannot provide or override these values: an API tool ignores a value
+  sent for a static parameter, and a command tool refuses the call (see
+  `docs/commands.md`)
 - Combine with environment variables for deployment-specific fixed values
 - Set `required: false` since the value comes from the default
 

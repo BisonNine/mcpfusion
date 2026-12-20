@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -43,8 +44,13 @@ func (h *CommandHandler) Handle(ctx context.Context, args map[string]any) (strin
 // standard output as a document when the command has a document block and
 // succeeded with output. The text is the same either way.
 func (h *CommandHandler) HandleDocument(ctx context.Context, args map[string]any) (string, []global.Document, error) {
-	// Refuse a value outside a declared enum before anything runs.
-	if err := h.checkEnums(args); err != nil {
+	// Refuse an argument the tool does not define, or a value outside a
+	// declared enum, before anything runs.
+	err := h.checkArgumentNames(args)
+	if err == nil {
+		err = h.checkEnums(args)
+	}
+	if err != nil {
 		if h.fusion.logger != nil {
 			h.fusion.logger.Errorf("Command %s_%s refused: %v", h.commandGroup.Name, h.command.ID, err)
 		}
@@ -91,11 +97,59 @@ func (h *CommandHandler) HandleDocument(ctx context.Context, args map[string]any
 	return h.executor.FormatResponse(result), documents, nil
 }
 
+// runtimeContextKey is the key under which the MCP server passes the call's
+// context to a handler. It travels with the arguments but is not one.
+const runtimeContextKey = "__mcp_context"
+
+// checkArgumentNames refuses a call carrying an argument that is not one of
+// the tool's public parameters. A static parameter is not public: its value
+// comes from the configuration alone, so a caller naming one is refused like
+// any other unknown argument. A nil or empty-string value counts as absent,
+// as it does for every parameter, so it is not refused.
+func (h *CommandHandler) checkArgumentNames(args map[string]any) error {
+	var accepted []string
+	public := make(map[string]bool, len(h.command.Parameters))
+	for _, param := range h.command.Parameters {
+		if !param.Static {
+			public[param.Name] = true
+			accepted = append(accepted, param.Name)
+		}
+	}
+
+	var unknown []string
+	for name := range args {
+		if name == runtimeContextKey || public[name] {
+			continue
+		}
+		if _, given := lookupArg(args, name); given {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	sort.Strings(unknown)
+
+	takes := "it takes no arguments"
+	if len(accepted) > 0 {
+		takes = "accepted: " + strings.Join(accepted, ", ")
+	}
+	if len(unknown) == 1 {
+		return fmt.Errorf("validation failed for argument %s: not a parameter of this tool (%s)", unknown[0], takes)
+	}
+	return fmt.Errorf("validation failed for arguments %s: not parameters of this tool (%s)",
+		strings.Join(unknown, ", "), takes)
+}
+
 // checkEnums checks each supplied argument against its parameter's declared
 // enum, compared as the string the command would receive. An absent argument
-// is not checked; its default, if any, is used as configured.
+// is not checked; its default, if any, is used as configured. A static
+// parameter is not checked: the caller's value for it is never used.
 func (h *CommandHandler) checkEnums(args map[string]any) error {
 	for _, param := range h.command.Parameters {
+		if param.Static {
+			continue
+		}
 		value, exists := lookupArg(args, param.Name)
 		if !exists {
 			continue
@@ -118,18 +172,19 @@ func (h *CommandHandler) buildExecutionConfig(args map[string]any) ExecutionConf
 		ShellInterpreter: "/bin/sh",
 	}
 
-	// Process parameters in order
+	// Process parameters in order. A static parameter takes its value from
+	// the configuration alone; the caller's value is never read.
 	for _, param := range h.command.Parameters {
-		// Get value (use default if not provided and not required)
-		value, exists := lookupArg(args, param.Name)
+		var value any
+		var exists bool
+		if !param.Static {
+			value, exists = lookupArg(args, param.Name)
+		}
 		if !exists {
-			if param.Default != nil {
-				value = param.Default
-			} else if param.Static && param.Default != nil {
-				value = param.Default
-			} else {
+			if param.Default == nil {
 				continue
 			}
+			value = param.Default
 		}
 
 		// Handle based on location

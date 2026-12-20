@@ -132,6 +132,21 @@ Commands are configured in a separate `commands` section at the root level of yo
 | `parameters` | array | Yes | Array of parameter configurations |
 | `document` | object | No | Declares that the command's standard output is a document; see [Document Output](#document-output) |
 
+### Arguments the Tool Does Not Define
+
+A call may carry only the tool's published parameters: those not marked
+`static`. A call carrying any other argument, including the name of a static
+parameter, is refused before the command runs, with an error that names every
+such argument and lists the ones the tool accepts:
+
+```
+validation failed for argument colour: not a parameter of this tool (accepted: name, note)
+```
+
+An argument whose value is `null` or an empty string counts as absent, as it
+does for every parameter, and is not refused. To pass a new value to a
+command, define a parameter for it.
+
 ## Parameter Locations
 
 Parameters can be mapped to different parts of command execution using the `location` field:
@@ -584,6 +599,12 @@ Mark security-critical parameters as `static: true` so they cannot be changed by
   "static": true
 }
 ```
+
+A static parameter is left out of the tool's schema and always takes its
+`default` from the configuration; a static parameter with no `default` is
+not passed to the command at all. A call that names a static parameter is
+refused before the command runs, like a call with any other argument the tool
+does not define (see [Arguments the Tool Does Not Define](#arguments-the-tool-does-not-define)).
 
 ### 2. Set Reasonable Timeouts
 
