@@ -515,6 +515,24 @@ Use curly braces for path placeholders:
 - `enum`: List of valid values
 - `format`: Format hint (email, date, uri, etc.)
 
+All of these are published in the tool's schema. On an endpoint call,
+`pattern`, `minLength`, `maxLength` and `enum` are checked before any request
+is sent; `minimum`, `maximum` and `format` are hints only. On a command call
+only `enum` is checked (see `docs/commands.md`, "Validate Input").
+
+A value outside `enum` is refused with an error that names the parameter, the
+value given and the allowed values, for example:
+
+```
+validation failed for parameter style: value must be one of: plain, loud (value: weird)
+```
+
+The match is exact and case-sensitive, on the value's text (a number `2` and a
+string `"2"` are the same). An absent or empty optional parameter is not
+checked; its `default` is used as configured, so make sure a default is one of
+the allowed values. `enum` must be inside `validation`; an `enum` at the
+parameter's top level is ignored.
+
 ### Static Parameters
 
 Static parameters are fixed values that are not exposed to MCP clients. They are always sent with their default value and cannot be overridden by users. This is useful for:

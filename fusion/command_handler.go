@@ -43,6 +43,14 @@ func (h *CommandHandler) Handle(ctx context.Context, args map[string]any) (strin
 // standard output as a document when the command has a document block and
 // succeeded with output. The text is the same either way.
 func (h *CommandHandler) HandleDocument(ctx context.Context, args map[string]any) (string, []global.Document, error) {
+	// Refuse a value outside a declared enum before anything runs.
+	if err := h.checkEnums(args); err != nil {
+		if h.fusion.logger != nil {
+			h.fusion.logger.Errorf("Command %s_%s refused: %v", h.commandGroup.Name, h.command.ID, err)
+		}
+		return "", nil, err
+	}
+
 	// Extract control parameters
 	execConfig := h.buildExecutionConfig(args)
 
@@ -81,6 +89,22 @@ func (h *CommandHandler) HandleDocument(ctx context.Context, args map[string]any
 
 	// Format and return response
 	return h.executor.FormatResponse(result), documents, nil
+}
+
+// checkEnums checks each supplied argument against its parameter's declared
+// enum, compared as the string the command would receive. An absent argument
+// is not checked; its default, if any, is used as configured.
+func (h *CommandHandler) checkEnums(args map[string]any) error {
+	for _, param := range h.command.Parameters {
+		value, exists := lookupArg(args, param.Name)
+		if !exists {
+			continue
+		}
+		if err := checkEnum(param, value, h.valueToString); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // buildExecutionConfig constructs execution configuration from parameters

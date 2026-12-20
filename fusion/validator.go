@@ -203,27 +203,35 @@ func (v *Validator) applyValidationRules(param ParameterConfig, value any, args 
 	}
 
 	// Enum validation
-	if len(validation.Enum) > 0 {
-		found := false
-		strValue := fmt.Sprintf("%v", value)
-
-		enumStrings := make([]string, len(validation.Enum))
-		for i, allowed := range validation.Enum {
-			enumStrings[i] = fmt.Sprintf("%v", allowed)
-			if strValue == enumStrings[i] {
-				found = true
-			}
-		}
-
-		if !found {
-			return NewValidationError(param.Name, strValue, "enum",
-				fmt.Sprintf("value must be one of: %s", strings.Join(enumStrings, ", ")))
-		}
+	if err := checkEnum(param, value, func(v any) string { return fmt.Sprintf("%v", v) }); err != nil {
+		return err
 	}
 
 	// Numeric range validation not supported yet in ValidationConfig
 
 	return nil
+}
+
+// checkEnum returns a validation error when param declares an enum and value
+// is not one of its entries. Both sides are compared, case-sensitively, as the
+// strings format gives, so the caller decides the coercion: the one its tool
+// kind applies before using the value.
+func checkEnum(param ParameterConfig, value any, format func(any) string) error {
+	if param.Validation == nil || len(param.Validation.Enum) == 0 {
+		return nil
+	}
+
+	given := format(value)
+	allowed := make([]string, len(param.Validation.Enum))
+	for i, entry := range param.Validation.Enum {
+		allowed[i] = format(entry)
+		if given == allowed[i] {
+			return nil
+		}
+	}
+
+	return NewValidationError(param.Name, given, "enum",
+		fmt.Sprintf("value must be one of: %s", strings.Join(allowed, ", ")))
 }
 
 // tryConvertISOToYYYYMMDD attempts to convert an ISO date string to YYYYMMDD format

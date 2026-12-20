@@ -3,6 +3,22 @@
 Breaking changes to exported identifiers, signatures or behaviour, for the
 applications that import MCPFusion packages.
 
+## 0.4.20
+
+### Changed
+
+- **BREAKING** A command tool now refuses a call whose argument is not one of
+  the values in its parameter's `validation.enum`, before the command runs.
+  The call fails with a `*fusion.ValidationError` (rule `enum`) reading, for
+  example, `validation failed for parameter style: value must be one of:
+  plain, loud (value: weird)`, and the tool result is an error. Such a value
+  used to be passed to the command. The match is exact and case-sensitive on
+  the value as the command receives it; an absent or empty argument is not
+  checked and its default is used as before. Endpoint tools already refused
+  such values and are unchanged. Migration: a host or configuration that
+  relied on passing other values must add them to the enum or remove the
+  enum.
+
 ## 0.4.19
 
 ### Added
