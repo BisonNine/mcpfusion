@@ -132,6 +132,21 @@ Commands are configured in a separate `commands` section at the root level of yo
 | `parameters` | array | Yes | Array of parameter configurations |
 | `document` | object | No | Declares that the command's standard output is a document; see [Document Output](#document-output) |
 
+### Arguments the Tool Does Not Define
+
+A call may carry only the tool's published parameters: those not marked
+`static`. A call carrying any other argument, including the name of a static
+parameter, is refused before the command runs, with an error that names every
+such argument and lists the ones the tool accepts:
+
+```
+validation failed for argument colour: not a parameter of this tool (accepted: name, note)
+```
+
+An argument whose value is `null` or an empty string counts as absent, as it
+does for every parameter, and is not refused. To pass a new value to a
+command, define a parameter for it.
+
 ## Parameter Locations
 
 Parameters can be mapped to different parts of command execution using the `location` field:
@@ -275,7 +290,9 @@ Controls how the command is executed. All control parameters are optional.
               "description": "Scan technique",
               "type": "string",
               "location": "argument",
-              "enum": ["-sS", "-sT", "-sU", "-sV"],
+              "validation": {
+                "enum": ["-sS", "-sT", "-sU", "-sV"]
+              },
               "default": "-sS"
             },
             {
@@ -583,6 +600,12 @@ Mark security-critical parameters as `static: true` so they cannot be changed by
 }
 ```
 
+A static parameter is left out of the tool's schema and always takes its
+`default` from the configuration; a static parameter with no `default` is
+not passed to the command at all. A call that names a static parameter is
+refused before the command runs, like a call with any other argument the tool
+does not define (see [Arguments the Tool Does Not Define](#arguments-the-tool-does-not-define)).
+
 ### 2. Set Reasonable Timeouts
 
 Always configure timeouts to prevent hanging commands:
@@ -610,16 +633,38 @@ Specify full paths to executables for security and predictability:
 
 ### 4. Validate Input
 
-Use parameter validation to restrict dangerous inputs:
+Restrict a parameter to a fixed set of values with `validation.enum`:
 
 ```json
 {
-  "name": "target",
+  "name": "style",
   "type": "string",
-  "pattern": "^[a-zA-Z0-9.-]+$",
-  "examples": ["example.com", "192.168.1.1"]
+  "location": "environment",
+  "default": "plain",
+  "validation": {
+    "enum": ["plain", "loud"]
+  }
 }
 ```
+
+The allowed values are published in the tool's schema, and a call with any
+other value is refused before the command runs, with an error that names the
+parameter, the value given and the allowed values:
+
+```
+validation failed for parameter style: value must be one of: plain, loud (value: weird)
+```
+
+The match is exact and case-sensitive, on the value as the command would
+receive it (a number `2` and a string `"2"` are the same). An argument that is
+absent or empty is not checked: the default is used as configured, so make
+sure a default is one of the allowed values. `enum` must be inside
+`validation`; an `enum` at the parameter's top level is ignored.
+
+The other `validation` rules (`pattern`, `minLength`, `maxLength`, `minimum`,
+`maximum`, `format`) are published in the schema as hints to the model but are
+not checked on a command call, so do not rely on them to keep dangerous input
+away from a command.
 
 ### 5. Document Parameters Clearly
 
