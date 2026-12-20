@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 
 	"go.bison9.com/mcpfusion/global"
@@ -51,7 +52,10 @@ type ExecutionResult struct {
 	Stderr   string
 	Duration time.Duration
 	TimedOut bool
-	Error    error
+	// Signal is the signal that killed the command, as "9 (killed)", or
+	// empty when no signal did.
+	Signal string
+	Error  error
 }
 
 // Execute runs a command with the given configuration
@@ -163,6 +167,9 @@ func (e *CommandExecutor) Execute(ctx context.Context, config ExecutionConfig) E
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			result.ExitCode = exitErr.ExitCode()
+			if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+				result.Signal = fmt.Sprintf("%d (%s)", int(status.Signal()), status.Signal())
+			}
 		} else {
 			result.Error = err
 			result.ExitCode = -1
@@ -189,6 +196,10 @@ func (e *CommandExecutor) FormatResponse(result ExecutionResult) string {
 		sb.WriteString("Status: Success\n")
 	} else {
 		sb.WriteString("Status: Failed\n")
+	}
+
+	if result.Signal != "" {
+		_, _ = fmt.Fprintf(&sb, "Signal: %s\n", result.Signal)
 	}
 
 	// Error if present
@@ -219,4 +230,34 @@ func (e *CommandExecutor) FormatResponse(result ExecutionResult) string {
 	}
 
 	return sb.String()
+}
+
+// failure returns nil when the command exited with code 0, and otherwise a
+// *CommandError describing the failure, whose text includes the formatted
+// response. timeout is the configured limit in seconds, for the message.
+func (e *CommandExecutor) failure(result ExecutionResult, timeout int) error {
+	if result.ExitCode == 0 && result.Error == nil && !result.TimedOut {
+		return nil
+	}
+
+	cmdErr := &CommandError{
+		ExitCode: result.ExitCode,
+		Signal:   result.Signal,
+		TimedOut: result.TimedOut,
+		Stdout:   result.Stdout,
+		Stderr:   result.Stderr,
+		report:   e.FormatResponse(result),
+	}
+	switch {
+	case result.TimedOut:
+		cmdErr.summary = fmt.Sprintf("command timed out after %d seconds (configured timeout limit reached)", timeout)
+	case result.Error != nil:
+		cmdErr.Cause = result.Error
+		cmdErr.summary = fmt.Sprintf("command could not be started: %v", result.Error)
+	case result.Signal != "":
+		cmdErr.summary = "command was killed by signal " + result.Signal
+	default:
+		cmdErr.summary = fmt.Sprintf("command exited with code %d", result.ExitCode)
+	}
+	return cmdErr
 }

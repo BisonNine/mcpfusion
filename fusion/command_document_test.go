@@ -151,17 +151,19 @@ func TestCommandDocument_NoneWhenTheCommandFailsOrIsSilent(t *testing.T) {
 	def := findToolSpec(f.ToolSpecDefinitions("tenant"), "reports_forecast")
 	require.NotNil(t, def)
 
-	for name, script := range map[string]string{
-		"failed": "echo partial; exit 3",
-		"silent": "true",
-	} {
-		t.Run(name, func(t *testing.T) {
-			res, err := def.Handler(&toolspec.ToolCall{Ctx: context.Background(), Args: map[string]any{"script": script}})
-			require.NoError(t, err)
-			assert.Empty(t, res.Documents)
-			assert.Contains(t, res.ForLLM, "Exit Code:")
-		})
-	}
+	t.Run("failed", func(t *testing.T) {
+		res, err := def.Handler(&toolspec.ToolCall{Ctx: context.Background(), Args: map[string]any{"script": "echo partial; exit 3"}})
+		require.Error(t, err)
+		assert.True(t, res.IsError)
+		assert.Empty(t, res.Documents)
+		assert.Contains(t, err.Error(), "Exit Code: 3")
+	})
+	t.Run("silent", func(t *testing.T) {
+		res, err := def.Handler(&toolspec.ToolCall{Ctx: context.Background(), Args: map[string]any{"script": "true"}})
+		require.NoError(t, err)
+		assert.Empty(t, res.Documents)
+		assert.Contains(t, res.ForLLM, "Exit Code: 0")
+	})
 }
 
 func TestCommandDocument_HandlerTextIsUnchanged(t *testing.T) {

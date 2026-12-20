@@ -3,6 +3,37 @@
 Breaking changes to exported identifiers, signatures or behaviour, for the
 applications that import MCPFusion packages.
 
+## 0.4.21
+
+### Added
+
+- `fusion.CommandError`, the error a command tool returns when its command
+  does not exit with code 0 (see Changed), and `ExecutionResult.Signal`, the
+  signal that killed a command, as `9 (killed)`.
+
+### Changed
+
+- **BREAKING** A command tool whose command does not exit with code 0 now
+  returns an error result instead of a successful one. This covers a command
+  that could not be started (executable missing, not executable, permission
+  denied), exited with a non-zero code, or was killed by a signal; a timeout
+  was already an error. An MCP client now gets `isError: true`; a host using
+  `ToolSpecDefinitions` gets `IsError` and `Err` set and an empty `ForLLM`,
+  as for a failed API call; the handlers in `RegisterTools` return an empty
+  string and the error. The error is a `*fusion.CommandError` (fields
+  `ExitCode`, `Signal`, `TimedOut`, `Stdout`, `Stderr`, `Cause`) whose text is
+  a first line saying what happened (`command exited with code 3`, `command
+  could not be started: ...`, `command was killed by signal 9 (killed)`,
+  `command timed out after 60 seconds (configured timeout limit reached)`),
+  a blank line, and the same report a successful call returns: exit code,
+  execution time, status, standard output and standard error. A timeout
+  error used to carry only its first line over MCP; it now carries the
+  report too, so the output written before the timeout is no longer lost.
+  A command that exits 0 is unchanged. There is no setting to accept other
+  exit codes. Migration: a host or prompt that read `Status: Failed` or the
+  exit code from a successful result must treat the error result as the
+  failure; the same text is in the error.
+
 ## 0.4.20
 
 ### Security

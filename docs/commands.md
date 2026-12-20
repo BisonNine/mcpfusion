@@ -86,14 +86,14 @@ When an MCP client calls `basic_tools_exec`:
 Response:
 ```
 Exit Code: 0
-Execution Time: 12ms
-Status: Completed successfully
+Execution Time: 0.012s
+Status: Success
 
-=== STDOUT ===
+--- stdout ---
 Hello World
 
-=== STDERR ===
-(empty)
+--- stderr ---
+(none)
 ```
 
 ## Configuration Structure
@@ -499,43 +499,55 @@ API_TOKEN=secret123 LOG_LEVEL=DEBUG /usr/bin/python3 process.py --config /etc/ap
 
 ## Response Format
 
-All command executions return a structured text response:
+A command that exits with code 0 returns a successful result with this text:
 
 ```
-Exit Code: {code}
-Execution Time: {duration}
-Status: {status_message}
+Exit Code: 0
+Execution Time: 0.245s
+Status: Success
 
-=== STDOUT ===
+--- stdout ---
 {stdout_content}
 
-=== STDERR ===
+--- stderr ---
 {stderr_content}
 ```
 
-**Status Values:**
-- `Completed successfully` - Exit code 0
-- `Command failed` - Non-zero exit code
-- `Timed out` - Execution exceeded timeout
+An empty stream shows `(none)`.
 
-**Example Response:**
+Any other outcome is an error result (`isError` in MCP; `IsError` and `Err`
+for a host that embeds MCPFusion through `ToolSpecDefinitions`, with the text
+in `Err`), as a failed API call is:
+
+| Outcome | First line of the error |
+|---------|-------------------------|
+| Non-zero exit | `command exited with code 3` |
+| Not started (missing, not executable, permission denied) | `command could not be started: <reason>` |
+| Killed by a signal | `command was killed by signal 9 (killed)` |
+| Timed out | `command timed out after 60 seconds (configured timeout limit reached)` |
+
+The first line is followed by a blank line and the same report as above, so
+the model still sees the exit code and both streams. For example:
+
 ```
-Exit Code: 0
-Execution Time: 245ms
-Status: Completed successfully
+command exited with code 3
 
-=== STDOUT ===
-Starting Nmap 7.94 ( https://nmap.org )
-Nmap scan report for 192.168.1.1
-Host is up (0.0012s latency).
-PORT    STATE SERVICE
-22/tcp  open  ssh
-80/tcp  open  http
-443/tcp open  https
+Exit Code: 3
+Execution Time: 0.012s
+Status: Failed
 
-=== STDERR ===
-(empty)
+--- stdout ---
+partial
+
+--- stderr ---
+broken
 ```
+
+A command killed by a signal has a `Signal: 9 (killed)` line after the
+status; one that could not be started has an `Error:` line; one that timed out
+has `Status: Timed Out`. A host can read the details from the
+`*fusion.CommandError` (`ExitCode`, `Signal`, `TimedOut`, `Stdout`, `Stderr`,
+`Cause`). There is no setting that makes a non-zero exit count as success.
 
 ## Document Output
 
@@ -576,7 +588,8 @@ How it behaves:
   that ignores documents sees no difference. The MCP server's own transports
   return the text only.
 - No document is produced when the command fails, times out or writes
-  nothing to standard output.
+  nothing to standard output. A command that fails or times out returns an
+  error result (see "Response Format").
 - A parameter value put into the file name keeps only letters, digits, `_`
   and `-`; anything else becomes `-`. The host chooses the folder and may
   change the name.

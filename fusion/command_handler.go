@@ -81,15 +81,15 @@ func (h *CommandHandler) HandleDocument(ctx context.Context, args map[string]any
 			h.commandGroup.Name, h.command.ID, status, result.ExitCode, result.Duration.Seconds())
 	}
 
-	// Return error on timeout so MCP client knows it's not a normal success
-	if result.TimedOut {
-		return h.executor.FormatResponse(result), nil,
-			fmt.Errorf("command timed out after %d seconds (configured timeout limit reached)", execConfig.Timeout)
+	// A command that did not exit 0 is an error result, as a failed API call
+	// is; the error's text carries the exit code and the output.
+	if err := h.executor.failure(result, execConfig.Timeout); err != nil {
+		return "", nil, err
 	}
 
-	// A command that failed, or wrote nothing, has no document to deliver.
+	// A command that wrote nothing has no document to deliver.
 	var documents []global.Document
-	if h.command.Document != nil && result.ExitCode == 0 && result.Error == nil && result.Stdout != "" {
+	if h.command.Document != nil && result.Stdout != "" {
 		documents = []global.Document{h.command.documentFor(args, result.Stdout)}
 	}
 
