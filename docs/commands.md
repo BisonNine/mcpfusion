@@ -679,9 +679,10 @@ string values. An argument that is absent or empty is not checked: the
 default is used as configured. A static parameter is not checked, since
 callers cannot set it.
 
-The rules must be inside `validation`: a configuration with `enum`, `pattern`
-or another rule at the parameter's top level is refused when it loads, as is
-a `default` that is not one of the `enum` values.
+The rules must be inside `validation`. An `enum`, `pattern` or other rule at
+the parameter's top level is ignored, and the load reports it as a warning,
+as it does a `default` that is not one of the `enum` values (see
+`docs/config.md`, "Load warnings").
 
 `minimum`, `maximum` and `format` are published in the schema as hints to the
 model but are not checked, on command or endpoint calls, so do not rely on

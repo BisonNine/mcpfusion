@@ -94,6 +94,11 @@ type Config struct {
 	HTTPClient *http.Client                   `json:"-"`
 	Cache      Cache                          `json:"-"`
 	ConfigPath string                         `json:"-"`
+
+	// Warnings are problems found while loading that did not stop the load,
+	// such as a validation rule written where it is ignored. A merged
+	// configuration holds the warnings of every file it came from.
+	Warnings []ConfigWarning `json:"-"`
 }
 
 // ServiceConfig represents the configuration for a single service
@@ -310,14 +315,19 @@ type ParameterConfig struct {
 	Quoted        bool              `json:"quoted,omitempty"`        // Whether to quote the parameter value
 	Static        bool              `json:"static,omitempty"`        // Whether this is a static parameter (not exposed to MCP, always uses default)
 	FileNameParam string            `json:"fileNameParam,omitempty"` // For file-location params: name of another param that provides the Content-Disposition filename
+
+	// misplacedValidation holds the validation keys the parameter's JSON
+	// had beside "validation" instead of inside it, where they are ignored.
+	misplacedValidation []string
 }
 
 // validationKeys are the JSON names of the ValidationConfig fields. They are
 // read only inside a parameter's "validation" object.
 var validationKeys = []string{"enum", "format", "maxLength", "maximum", "minLength", "minimum", "pattern"}
 
-// UnmarshalJSON refuses a parameter that puts a validation rule beside
-// "validation" instead of inside it, where it would be silently ignored.
+// UnmarshalJSON notes a validation rule written beside "validation" instead
+// of inside it. Such a rule is ignored, as it always was; the load reports it
+// as a ConfigWarning.
 func (p *ParameterConfig) UnmarshalJSON(data []byte) error {
 	type plain ParameterConfig
 	var aux plain
@@ -329,19 +339,11 @@ func (p *ParameterConfig) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
-	var misplaced []string
+	aux.misplacedValidation = nil
 	for _, key := range validationKeys {
 		if _, found := fields[key]; found {
-			misplaced = append(misplaced, `"`+key+`"`)
+			aux.misplacedValidation = append(aux.misplacedValidation, key)
 		}
-	}
-	switch len(misplaced) {
-	case 0:
-	case 1:
-		return fmt.Errorf(`parameter %s: %s is not read there; put it inside "validation"`, aux.Name, misplaced[0])
-	default:
-		return fmt.Errorf(`parameter %s: %s are not read there; put them inside "validation"`,
-			aux.Name, strings.Join(misplaced, ", "))
 	}
 
 	*p = ParameterConfig(aux)
@@ -629,6 +631,9 @@ func LoadConfigFromJSONWithLogger(data []byte, configPath string, logger global.
 		return nil, NewConfigurationError("validation", "",
 			"configuration validation failed", err)
 	}
+
+	config.Warnings = config.collectWarnings(configPath)
+	LogConfigWarnings(logger, configPath, config.Warnings)
 
 	// Always set ServiceKey from the config map key
 	for serviceName, service := range config.Services {
@@ -1232,13 +1237,6 @@ func (p *ParameterConfig) ValidateWithLogger(serviceName, endpointID string, log
 		}
 	}
 
-	if err := p.validateDefault(formatAny); err != nil {
-		if logger != nil {
-			logger.Errorf("Service %s: endpoint %s parameter %s: %v", serviceName, endpointID, p.Name, err)
-		}
-		return err
-	}
-
 	if logger != nil {
 		logger.Debugf("Service %s: endpoint %s parameter %s validation completed successfully", serviceName, endpointID, p.Name)
 	}
@@ -1246,22 +1244,8 @@ func (p *ParameterConfig) ValidateWithLogger(serviceName, endpointID string, log
 	return nil
 }
 
-// validateDefault refuses a default that is not in the parameter's enum, so
-// a call that relies on the default cannot send a value the parameter itself
-// would refuse. format is how the tool kind turns a value into the string it
-// uses.
-func (p *ParameterConfig) validateDefault(format func(any) string) error {
-	if p.Default == nil {
-		return nil
-	}
-	if err := checkEnum(*p, p.Default, format); err != nil {
-		return fmt.Errorf("default: %w", err)
-	}
-	return nil
-}
-
-// validateParameters checks each parameter's validation rules (a pattern
-// that compiles, sensible lengths) and that its default is in its enum.
+// validateParameters checks each parameter's validation rules: a pattern
+// that compiles and sensible lengths.
 func (c *CommandConfig) validateParameters() error {
 	for i := range c.Parameters {
 		param := &c.Parameters[i]
@@ -1269,9 +1253,6 @@ func (c *CommandConfig) validateParameters() error {
 			if err := param.Validation.Validate(); err != nil {
 				return fmt.Errorf("parameter %s: %w", param.Name, err)
 			}
-		}
-		if err := param.validateDefault(commandValueString); err != nil {
-			return fmt.Errorf("parameter %s: %w", param.Name, err)
 		}
 	}
 	return nil
@@ -1625,6 +1606,7 @@ func (c *Config) Clone() (*Config, error) {
 	clone := &Config{
 		ConfigPath: c.ConfigPath,
 		Services:   make(map[string]*ServiceConfig),
+		Warnings:   append([]ConfigWarning(nil), c.Warnings...),
 	}
 
 	if err := json.Unmarshal(data, &clone.Services); err != nil {
@@ -1647,6 +1629,7 @@ func (c *Config) MergeConfig(other *Config) error {
 		}
 		c.Services[serviceName] = service
 	}
+	c.Warnings = append(c.Warnings, other.Warnings...)
 
 	return c.Validate()
 }

@@ -535,17 +535,37 @@ The `enum` match is exact and case-sensitive, on the value's text (a number
 `2` and a string `"2"` are the same). An absent or empty optional parameter is
 not checked; its `default` is used as configured.
 
-The configuration is refused when it loads if:
+The configuration is refused when it loads if a `pattern` does not compile,
+or `minLength` is negative or greater than `maxLength` (for endpoint and
+command parameters).
+
+#### Load warnings
+
+Some mistakes do not stop a file from loading, so that a service already in
+use keeps working, but each is reported as a warning:
 
 - a parameter has `enum`, `pattern`, `minLength`, `maxLength`, `minimum`,
-  `maximum` or `format` beside `validation` instead of inside it, where it
-  would be ignored. The error names the parameter and the keys, for example
-  `parameter order: "enum" is not read there; put it inside "validation"`;
-- a parameter's `default` is not one of its `enum` values, for example
-  `default: validation failed for parameter order: value must be one of: asc,
-  desc (value: name desc)`;
-- a `pattern` does not compile, or `minLength` is negative or greater than
-  `maxLength` (for command parameters too).
+  `maximum` or `format` beside `validation` instead of inside it. Such a key
+  is ignored: it is not enforced and not published in the tool's schema.
+  Move it into `validation` to enforce it, or delete it;
+- a parameter's `default` is not one of its `enum` values. The default is
+  still used when a call leaves the parameter out, but a call that passes the
+  same value is refused. Add it to the enum or change the default.
+
+A warning names the file, the service or command group, the tool and the
+parameter, for example:
+
+```
+configs/trello.json: service trello, tool trello_create_label, parameter color: "enum" is ignored outside "validation"; move it under "validation" to enforce it, or delete it
+```
+
+The stand-alone server logs warnings at WARN when it starts: one line per
+file with the number of warnings, then one line per warning. A host that
+embeds MCPFusion reads them with `(*fusion.Fusion).ConfigWarnings()` (or
+`(*config.Manager).ConfigWarnings()`, or `Config.Warnings` from
+`fusion.LoadConfigFromFile`); each is a `fusion.ConfigWarning` with the
+fields `File`, `Service` or `CommandGroup`, `Tool`, `Parameter`, `Keys` and
+`Message`, and `String()` gives the line above.
 
 ### Static Parameters
 

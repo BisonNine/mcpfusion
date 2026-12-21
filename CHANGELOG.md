@@ -10,6 +10,25 @@ applications that import MCPFusion packages.
 - `fusion.CommandError`, the error a command tool returns when its command
   does not exit with code 0 (see Changed), and `ExecutionResult.Signal`, the
   signal that killed a command, as `9 (killed)`.
+- Configuration load warnings. A file still loads, exactly as before, when a
+  parameter has `enum`, `pattern`, `minLength`, `maxLength`, `minimum`,
+  `maximum` or `format` beside `validation` instead of inside it (the key
+  stays ignored), or a `default` that is not one of its `validation.enum`
+  values (it is still used when a call leaves the parameter out). Each such
+  parameter is now reported as a `fusion.ConfigWarning` (`File`, `Service` or
+  `CommandGroup`, `Tool`, `Parameter`, `Keys`, `Message`; `String()` gives
+  one line), for example `configs/trello.json: service trello, tool
+  trello_create_label, parameter color: "enum" is ignored outside
+  "validation"; move it under "validation" to enforce it, or delete it`.
+  The warnings are in the new `Config.Warnings`, and are returned by the new
+  `(*Fusion).ConfigWarnings()` and `(*config.Manager).ConfigWarnings()`. They
+  are logged at WARN wherever a logger is available (one summary line per
+  file, then one line per warning): by the stand-alone server at start-up,
+  `WithJSONConfig`, `WithJSONConfigData`, `WithConfigDir` and
+  `(*Fusion).ReloadConfig`. The new `fusion.LogConfigWarnings` logs a list
+  the same way. Every configuration shipped up to 0.4.20 loads; the
+  `microsoft365.json`, `trello.json` and `google-workspace.json` shipped up
+  to 0.4.20 produce warnings, and those shipped now produce none.
 
 ### Changed
 
@@ -44,19 +63,12 @@ applications that import MCPFusion packages.
   absent, empty and static arguments are not checked. `minimum`, `maximum`
   and `format` remain hints, unchecked for both kinds. Migration: correct
   the rule, or the call.
-- **BREAKING** Configuration loading now fails on a parameter that has
-  `enum`, `pattern`, `minLength`, `maxLength`, `minimum`, `maximum` or
-  `format` beside `validation` instead of inside it, where it was silently
-  ignored. The error reads, for example, `parameter order: "enum" is not
-  read there; put it inside "validation"`. Migration: move the key into the
-  parameter's `validation` object (it is then enforced), or delete it.
-- **BREAKING** Configuration loading now fails on a parameter, of an endpoint
-  or a command, whose `default` is not one of its `validation.enum` values,
-  for example `default: validation failed for parameter orderBy: value must be
-  one of: ... (value: modifiedTime desc)`. For a command parameter it also
-  fails on a `validation.pattern` that does not compile or inconsistent
-  lengths, as it already did for endpoint parameters. Migration: add the
-  default to the enum or change the default.
+- **BREAKING** Configuration loading now fails on a command parameter whose
+  `validation.pattern` does not compile or whose `validation.minLength` is
+  negative or greater than `maxLength`, as it already did for endpoint
+  parameters (such a rule is now applied to command calls, where it would
+  fail every call). No configuration shipped up to 0.4.20 is affected.
+  Migration: correct the rule.
 - `configs/microsoft365.json`: `showAs`, `importance` and
   `onlineMeetingProvider` now have their allowed values under `validation`,
   so they are published in the tool schema and enforced. The `$orderby`

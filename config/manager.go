@@ -19,6 +19,7 @@ type Manager struct {
 	services       map[string]*fusion.ServiceConfig      // Merged services from all files
 	commands       map[string]*fusion.CommandGroupConfig // Merged commands from all files
 	nativePrefixes map[string]bool                       // Prefixes for native (non-config) tools
+	warnings       []fusion.ConfigWarning                // Load warnings from all files
 	logger         global.Logger
 	mu             sync.RWMutex
 }
@@ -59,6 +60,10 @@ func New(options ...Option) *Manager {
 
 // LoadConfigs loads all configured configuration files and merges them
 func (m *Manager) LoadConfigs() error {
+	m.mu.Lock()
+	m.warnings = nil
+	m.mu.Unlock()
+
 	if len(m.configFiles) == 0 {
 		if m.logger != nil {
 			m.logger.Warning("No configuration files specified")
@@ -108,6 +113,9 @@ func (m *Manager) loadAndMergeConfig(configFile string) error {
 	// Merge services and commands into our maps
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	m.warnings = append(m.warnings, config.Warnings...)
+	fusion.LogConfigWarnings(m.logger, configFile, config.Warnings)
 
 	// Merge services
 	serviceCount := 0
@@ -256,7 +264,21 @@ func (m *Manager) Config() *fusion.Config {
 	return &fusion.Config{
 		Services: m.services,
 		Commands: m.commands,
+		Warnings: append([]fusion.ConfigWarning(nil), m.warnings...),
 	}
+}
+
+// ConfigWarnings returns the warnings from loading the configuration files
+// (see fusion.ConfigWarning), or nil when there are none. The slice is a
+// copy.
+func (m *Manager) ConfigWarnings() []fusion.ConfigWarning {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if len(m.warnings) == 0 {
+		return nil
+	}
+	return append([]fusion.ConfigWarning(nil), m.warnings...)
 }
 
 // Command returns a specific command group configuration by name
