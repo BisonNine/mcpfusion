@@ -1,11 +1,12 @@
  # Command Execution Guide
 
-MCPFusion supports executing system commands and scripts through MCP tools. This enables AI clients to interact with command-line utilities, security tools, automation scripts, and any executable program.
+MCPFusion supports executing system commands and scripts through MCP tools. This lets AI clients use the command-line utilities, scripts, and programs you choose to expose.
 
 ## Table of Contents
 
 - [Overview](#overview)
 - [Quick Start](#quick-start)
+- [The Shipped Example](#the-shipped-example)
 - [Configuration Structure](#configuration-structure)
 - [Parameter Locations](#parameter-locations)
 - [Complete Examples](#complete-examples)
@@ -18,7 +19,7 @@ MCPFusion supports executing system commands and scripts through MCP tools. This
 
 Command execution in MCPFusion allows you to:
 
-- **Execute Any Command**: Run system commands, scripts, or executables
+- **Run Commands**: Run the system commands, scripts, or executables you define
 - **Control Parameters**: Map MCP parameters to command arguments, flags, environment variables, or stdin
 - **Manage Execution**: Configure timeouts, working directory, and execution environment
 - **Capture Output**: Get structured responses with stdout, stderr, exit code, and execution time
@@ -38,29 +39,22 @@ Create a simple command tool:
       "description": "Simple command execution examples",
       "commands": [
         {
-          "id": "exec",
-          "name": "Execute Shell Command",
-          "description": "Execute arbitrary shell commands",
+          "id": "uptime",
+          "name": "System uptime",
+          "description": "Show how long the system has been running",
           "parameters": [
-            {
-              "name": "command",
-              "description": "Shell command to execute",
-              "type": "string",
-              "required": true,
-              "location": "argument"
-            },
             {
               "name": "executable",
               "type": "string",
               "location": "control",
-              "default": "/bin/sh",
+              "default": "/usr/bin/uptime",
               "static": true
             },
             {
-              "name": "use_shell",
-              "type": "boolean",
+              "name": "timeout",
+              "type": "integer",
               "location": "control",
-              "default": true,
+              "default": 10,
               "static": true
             }
           ]
@@ -71,30 +65,55 @@ Create a simple command tool:
 }
 ```
 
-This creates an MCP tool called `basic_tools_exec` that executes shell commands.
+This creates an MCP tool called `basic_tools_uptime` that takes no arguments
+and runs `/usr/bin/uptime`.
 
 ### Using the Tool
 
-When an MCP client calls `basic_tools_exec`:
+When an MCP client calls `basic_tools_uptime` with no arguments, the response is:
 
-```json
-{
-  "command": "echo 'Hello World'"
-}
-```
-
-Response:
 ```
 Exit Code: 0
-Execution Time: 0.012s
+Execution Time: 0.004s
 Status: Success
 
 --- stdout ---
-Hello World
+ 10:42:07 up 3 days,  2:11,  1 user,  load average: 0.08, 0.12, 0.10
 
 --- stderr ---
 (none)
 ```
+
+## The Shipped Example
+
+`configs/commands.json` is a teaching example. It defines one group,
+`examples`, of six small, read-only commands that together use every feature
+a command tool needs. None takes a path, an executable or a shell string from
+the caller, none writes or deletes anything, and none reaches the network.
+Copy it and adapt it to the commands you need.
+
+| Tool | Runs | Shows |
+|------|------|-------|
+| `examples_uptime` | `/usr/bin/uptime` | The minimum: a static `executable`, a static `timeout`, and `use_shell` set to false. The caller passes nothing. |
+| `examples_date` | `/bin/date` | An `environment` parameter: an optional `TZ`, restricted by `validation.enum` to a few time zones. |
+| `examples_disk_usage` | `/bin/df -h /` | A static `arglist`: fixed arguments the caller cannot change. |
+| `examples_echo` | `/bin/echo <words>` | A caller's `arglist`: each word becomes one argument, passed as given with no shell. |
+| `examples_word_count` | `/usr/bin/wc [-l\|-w\|-c]` | A required `stdin` parameter (`text`) and an optional `argument` restricted by `validation.enum` (`count`). |
+| `examples_search_text` | `/usr/bin/grep -F -- <phrase>` | Static arguments before the caller's, a `validation.pattern` and `maxLength`, `stdin`, a short `kill_grace_period`, and `success_exit_codes` (`[1]`, since `grep` exits 1 when no line matches). |
+
+Every executable is given by its full path and is static, every timeout is
+static, and each caller-supplied value is either restricted to a fixed set,
+checked against a pattern, or passed where it cannot change what runs (as
+standard input, or after `--`).
+
+The file deliberately has no "run any command" tool. Such a tool takes a
+`command` string from the caller and runs it through `/bin/sh` (a static
+`use_shell` of true), or takes the `executable` itself as a caller parameter;
+either way, any client allowed to call it can run any program the server's
+user can, read or change any file that user can, and reach any host the
+server can. That is the same as giving the client a shell on the server. If
+you need that, write it yourself, deliberately, and only for clients you would
+give a shell to.
 
 ## Configuration Structure
 
@@ -158,34 +177,34 @@ Maps parameters to command-line arguments. Supports prefixes for flag-style argu
 **Without Prefix:**
 ```json
 {
-  "name": "target",
+  "name": "phrase",
   "type": "string",
   "location": "argument",
   "required": true
 }
 ```
-Value `"example.com"` → Command: `nmap example.com`
+Value `"hello"` → Command: `grep hello`
 
 **With Prefix:**
 ```json
 {
-  "name": "ports",
+  "name": "phrase",
   "type": "string",
   "location": "argument",
-  "prefix": "-p"
+  "prefix": "-e"
 }
 ```
-Value `"80,443"` → Command: `nmap -p 80,443`
+Value `"hello"` → Command: `grep -e hello`
 
 **Boolean Flags:**
 ```json
 {
-  "name": "-v",
+  "name": "-i",
   "type": "boolean",
   "location": "argument"
 }
 ```
-Value `true` → Command: `nmap -v`
+Value `true` → Command: `grep -i`
 Value `false` → Flag not added
 
 ### 2. `arglist` - Array Arguments
@@ -194,12 +213,12 @@ Expands an array into multiple command-line arguments.
 
 ```json
 {
-  "name": "targets",
+  "name": "words",
   "type": "array",
   "location": "arglist"
 }
 ```
-Value `["10.0.0.1", "10.0.0.2"]` → Command: `nmap 10.0.0.1 10.0.0.2`
+Value `["hello", "world"]` → Command: `echo hello world`
 
 ### 3. `environment` - Environment Variables
 
@@ -263,20 +282,22 @@ server shuts down during a call.
 
 **Success exit codes.** By default only exit code 0 is a success; any other
 code makes the call an error result (see "Response Format"). A tool whose
-non-zero code is a normal result lists it in `success_exit_codes`:
+non-zero code is a normal result lists it in `success_exit_codes`. For
+example, `grep` exits 1 when no line matches, which for a search is an
+answer, not a failure:
 
 ```json
 {
   "name": "success_exit_codes",
   "type": "array",
   "location": "control",
-  "default": [5],
+  "default": [1],
   "static": true
 }
 ```
 
 A listed code gives a successful result, like exit code 0, with the code
-shown in the text (`Exit Code: 5`, `Status: Success`), and a document for a
+shown in the text (`Exit Code: 1`, `Status: Success`), and a document for a
 command with a `document` block. Exit code 0 is always a success, listed or
 not. A timeout, a signal or a failure to start is always an error. The
 parameter must be `static`, so a caller can never set it, and the
@@ -285,79 +306,71 @@ configuration is refused when it loads if it is not static, not of type
 
 ## Complete Examples
 
-### Example 1: Network Scanner (nmap)
+### Example 1: Text Search (grep)
 
 ```json
 {
   "commands": {
-    "security_tools": {
-      "name": "Security Tools",
-      "description": "Network security and reconnaissance tools",
+    "text_tools": {
+      "name": "Text Tools",
+      "description": "Search and count text",
       "commands": [
         {
-          "id": "nmap",
-          "name": "Network Port Scanner",
-          "description": "Scan network hosts for open ports and services",
+          "id": "search",
+          "name": "Search Text",
+          "description": "Print the lines of the text that contain the phrase",
           "parameters": [
             {
-              "name": "target",
-              "description": "Target host or network (IP, domain, or CIDR)",
+              "name": "fixed_strings",
+              "type": "string",
+              "location": "argument",
+              "default": "-F",
+              "static": true
+            },
+            {
+              "name": "-i",
+              "description": "Ignore case",
+              "type": "boolean",
+              "location": "argument"
+            },
+            {
+              "name": "phrase",
+              "description": "Phrase to look for, matched literally",
               "type": "string",
               "required": true,
               "location": "argument",
-              "examples": ["192.168.1.1", "example.com", "10.0.0.0/24"]
-            },
-            {
-              "name": "ports",
-              "description": "Port specification (e.g., 80, 1-1000, 80,443)",
-              "type": "string",
-              "location": "argument",
-              "prefix": "-p",
-              "default": "1-1000"
-            },
-            {
-              "name": "scan_type",
-              "description": "Scan technique",
-              "type": "string",
-              "location": "argument",
+              "prefix": "-e",
               "validation": {
-                "enum": ["-sS", "-sT", "-sU", "-sV"]
+                "maxLength": 200
               },
-              "default": "-sS"
+              "examples": ["error", "timeout"]
             },
             {
-              "name": "verbose",
-              "description": "Enable verbose output",
-              "type": "boolean",
-              "location": "argument",
-              "prefix": "-v"
+              "name": "text",
+              "description": "Text to search",
+              "type": "string",
+              "required": true,
+              "location": "stdin"
             },
             {
               "name": "executable",
               "type": "string",
               "location": "control",
-              "default": "/usr/bin/nmap",
+              "default": "/usr/bin/grep",
               "static": true
             },
             {
               "name": "timeout",
               "type": "integer",
               "location": "control",
-              "default": 300,
+              "default": 10,
               "static": true
             },
             {
-              "name": "capture_stdout",
-              "type": "boolean",
+              "name": "success_exit_codes",
+              "type": "array",
               "location": "control",
-              "default": true,
-              "static": true
-            },
-            {
-              "name": "capture_stderr",
-              "type": "boolean",
-              "location": "control",
-              "default": true,
+              "default": [1],
               "static": true
             }
           ]
@@ -371,17 +384,20 @@ configuration is refused when it loads if it is not static, not of type
 **Usage:**
 ```json
 {
-  "target": "192.168.1.1",
-  "ports": "22,80,443",
-  "scan_type": "-sV",
-  "verbose": true
+  "-i": true,
+  "phrase": "error",
+  "text": "ok\nError: disk full\nok\n"
 }
 ```
 
 **Executed Command:**
 ```bash
-/usr/bin/nmap -p 22,80,443 -sV -v 192.168.1.1
+/usr/bin/grep -F -i -e error
+# with stdin: the text
 ```
+
+Arguments are added in the order the parameters are listed. The phrase
+follows `-e`, so a phrase that starts with `-` is still a phrase.
 
 ### Example 2: Script with Environment and Stdin
 
@@ -469,62 +485,6 @@ configuration is refused when it loads if it is not static, not of type
 cd /opt/scripts
 API_TOKEN=secret123 LOG_LEVEL=DEBUG /usr/bin/python3 process.py --config /etc/app/config.json
 # with stdin: {"records": [1, 2, 3]}
-```
-
-### Example 3: Metasploit with Shell Execution
-
-```json
-{
-  "commands": {
-    "exploit_tools": {
-      "name": "Exploit Framework",
-      "commands": [
-        {
-          "id": "metasploit",
-          "name": "Metasploit Framework",
-          "description": "Execute Metasploit modules with resource files",
-          "parameters": [
-            {
-              "name": "module",
-              "description": "Metasploit module path",
-              "type": "string",
-              "required": true,
-              "location": "argument"
-            },
-            {
-              "name": "resource_commands",
-              "description": "Metasploit resource file commands (one per line)",
-              "type": "string",
-              "required": true,
-              "location": "stdin"
-            },
-            {
-              "name": "executable",
-              "type": "string",
-              "location": "control",
-              "default": "msfconsole -q -r /dev/stdin",
-              "static": true
-            },
-            {
-              "name": "use_shell",
-              "type": "boolean",
-              "location": "control",
-              "default": true,
-              "static": true
-            },
-            {
-              "name": "timeout",
-              "type": "integer",
-              "location": "control",
-              "default": 600,
-              "static": true
-            }
-          ]
-        }
-      ]
-    }
-  }
-}
 ```
 
 ## Response Format
@@ -670,7 +630,7 @@ Specify full paths to executables for security and predictability:
 ```json
 {
   "name": "executable",
-  "default": "/usr/bin/nmap",
+  "default": "/usr/bin/grep",
   "static": true
 }
 ```
@@ -727,9 +687,9 @@ Provide clear descriptions and examples:
 
 ```json
 {
-  "name": "ports",
-  "description": "Port specification: single port (80), range (1-1000), or list (80,443,8080)",
-  "examples": ["80", "1-1000", "80,443,8080"]
+  "name": "count",
+  "description": "What to count: -l for lines, -w for words, -c for bytes",
+  "examples": ["-l", "-w"]
 }
 ```
 
@@ -740,7 +700,7 @@ Organize commands into logical groups:
 ```json
 {
   "commands": {
-    "security_scanners": { ... },
+    "text_tools": { ... },
     "data_processing": { ... },
     "system_utilities": { ... }
   }
@@ -844,10 +804,9 @@ Safe command configuration template:
 
 ## Examples
 
-Complete working examples are available in:
+A complete working example is available in:
 
-- **Kali Linux Tools**: `/configs/kali.json`
-- **Arbitrary Comments**: `/configs/commands.json`
+- **Example commands**: `configs/commands.json` (see [The Shipped Example](#the-shipped-example))
 
 ## Additional Resources
 

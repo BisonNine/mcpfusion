@@ -36,7 +36,8 @@ applications that import MCPFusion packages.
 - A command can list the non-zero exit codes that count as a success, with
   a new control parameter `success_exit_codes`: `"type": "array"`,
   `"location": "control"`, `"static": true` and a `default` that is a list
-  of integers from 0 to 255, e.g. `[5]`. Exit code 0 is always a success,
+  of integers from 0 to 255, e.g. `[1]` for a `grep` search, where exit
+  code 1 means no line matched. Exit code 0 is always a success,
   listed or not. A listed code gives a successful result like exit code 0
   (`Status: Success`, the exit code shown in the text, and the document
   for a command with a `document` block); any other code is still an error
@@ -46,8 +47,6 @@ applications that import MCPFusion packages.
   one that is not static, not of type `array`, or whose `default` is not a
   list of exit codes. `ExecutionConfig.SuccessExitCodes` and
   `ExecutionResult.AcceptedExitCode` are new.
-- `configs/kali.json`: `kali_wpscan` lists exit code 5, which WPScan returns
-  when it finds a vulnerability.
 
 ### Changed
 
@@ -144,8 +143,28 @@ applications that import MCPFusion packages.
   descending order was refused before.
 - `configs/schema.json` no longer lists `enum` and `pattern` as parameter
   properties; they belong in `validation`.
+- **BREAKING** `configs/commands.json` no longer defines the
+  `general_commands_exec` and `general_commands_exec_direct` tools, which
+  ran any command a caller gave (through `/bin/sh`, or any executable by
+  path). It is now a teaching example, the `examples` group, with six
+  read-only tools: `examples_uptime`, `examples_date`,
+  `examples_disk_usage`, `examples_echo`, `examples_word_count`, and
+  `examples_search_text`; `docs/commands.md` walks through it. A copy of
+  the old file in an existing install keeps working unchanged. Anyone who
+  wants a tool that runs any command must now write one deliberately;
+  `docs/commands.md` ("The Shipped Example") says why it is not shipped.
+
+### Removed
+
+- `configs/kali.json` is no longer shipped. A copy in an existing install
+  keeps working unchanged.
 
 ### Fixed
+
+- A command tool now refuses a call that leaves out a parameter marked
+  `"required": true` (or gives it as `null` or an empty string), with
+  `validation failed for parameter <name>: parameter is required`, as an
+  endpoint tool does. The command used to run without it.
 
 - A command tool's timeout now stops the command when it is due. It used to
   wait until every process the command started had closed its output, so

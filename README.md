@@ -10,8 +10,6 @@ A draft Tutorial to connect MCPFusion and Maestro to Claude Code, Codex, and Gem
 
 **This is a work in progress. It has been released as Open Source to obtain community feedback and to help those who require a trustworthy network-based MCP server. Please open a GitHub issue if you encounter any problems.**
 
-**Kali Linux™ users: This project implements a standards-based network MCP server with bearer token authentication that can be installed on a Kali host or VM to facilitate the use of command line utilities by MCP clients.**
-
 ---
 
 MCPFusion is a configuration-driven MCP (Model Context Protocol) server that enables AI clients to interact with multiple APIs and command-line applications. Applications range from facilitating access to a single API endpoint to allowing command-line execution. This project evolved from the author's desire to maintain code for one MCP server.
@@ -20,7 +18,7 @@ The application loads one or more JSON configuration files which define MCP tool
 
 Clients connecting to the MCP server are authenticated using standard bearer tokens. When MCPFusion authenticates to external services, any tokens it obtains—such as OAuth access tokens—are securely stored and associated with the client’s API key. This design allows multiple users or service instances to operate independently; for example, two users can each access their own Microsoft 365 accounts through the same MCPFusion instance by using separate API keys.
 
-Users should carefully review their configuration to understand what access MCPFusion is granted to APIs and command-line tools, and consider the security implications. Allowing unrestricted command execution within a controlled security-testing environment may be appropriate, while doing so on production systems likely poses unacceptable risks. Use caution and configure MCPFusion in accordance with your security requirements and policies.
+Users should carefully review their configuration to understand what access MCPFusion is granted to APIs and command-line tools, and consider the security implications. A command tool runs with the server's privileges, so define only the commands a client needs, with a fixed executable and validated arguments. Use caution and configure MCPFusion in accordance with your security requirements and policies.
 
 ## Features
 
@@ -260,7 +258,7 @@ Copyright (c) 2025-2026 by Tenebris Technologies Inc. This software is licensed 
 
 Any trademarks referenced are the property of their respective owners, used for identification only, and do not imply sponsorship, endorsement, or affiliation.
 
-“Kali Linux” is a trademark of OffSec Services Limited. “Linux” is a registered trademark of Linus Torvalds. "Claude" is a registered trademark of Anthropic PBC. 
+“Linux” is a registered trademark of Linus Torvalds. "Claude" is a registered trademark of Anthropic PBC. 
 
 ## No Warranty (zilch, none, void, nil, null, "", {}, 0x00, 0b00000000, EOF)
 

@@ -141,21 +141,28 @@ func (h *CommandHandler) checkArgumentNames(args map[string]any) error {
 		strings.Join(unknown, ", "), takes)
 }
 
-// checkValidation applies each supplied argument's validation rules
-// (pattern, length and enum), with the validator endpoint tools use. The enum
-// is compared as the string the command would receive. An absent argument is
-// not checked; its default, if any, is used as configured. A static parameter
+// checkValidation refuses a call missing a required argument and applies each
+// supplied argument's validation rules (pattern, length and enum), with the
+// validator endpoint tools use. The enum is compared as the string the
+// command would receive. An absent optional argument is not checked; its
+// default, if any, is used as configured. A static parameter
 // is not checked: the caller's value for it is never used. Like the endpoint
 // validator, it may rewrite an argument in args (an ISO date given for a
 // YYYYMMDD pattern).
 func (h *CommandHandler) checkValidation(args map[string]any) error {
 	validator := NewValidator(WithLogger(h.fusion.logger))
 	for _, param := range h.command.Parameters {
-		if param.Static || param.Validation == nil {
+		if param.Static {
 			continue
 		}
 		value, exists := lookupArg(args, param.Name)
 		if !exists {
+			if param.Required {
+				return NewValidationError(param.Name, nil, "required", "parameter is required")
+			}
+			continue
+		}
+		if param.Validation == nil {
 			continue
 		}
 		if err := validator.applyValidationRules(param, value, args, commandValueString); err != nil {

@@ -6,6 +6,7 @@
 package fusion
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,190 +15,187 @@ import (
 	"go.bison9.com/mcpfusion/global"
 )
 
-func TestCommandsConfig_ShellExec(t *testing.T) {
-	// Create a test logger
-	logger := newTestLogger(t)
-
-	// Load commands.json config
-	fusion, err := New(
-		WithLogger(logger),
-		WithJSONConfig("../configs/commands.json"),
-	)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	if fusion.config == nil {
-		t.Fatal("Failed to load commands.json config")
-	}
-
-	// Get registered tools
-	tools := fusion.RegisterTools()
-
-	// Find general_commands_exec tool
-	var execTool *global.ToolDefinition
-	for i := range tools {
-		if tools[i].Name == "general_commands_exec" {
-			execTool = &tools[i]
-			break
+// shippedCommandTool loads the shipped commands.json and returns the named
+// tool.
+func shippedCommandTool(t *testing.T, name string) global.ToolDefinition {
+	t.Helper()
+	f, err := New(WithLogger(newTestLogger(t)), WithJSONConfig("../configs/commands.json"))
+	require.NoError(t, err)
+	for _, tool := range f.RegisterTools() {
+		if tool.Name == name {
+			return tool
 		}
 	}
-
-	if execTool == nil {
-		t.Fatal("general_commands_exec tool not found")
-	}
-
-	// Test basic execution
-	result, err := execTool.Handler(map[string]any{
-		"command": "echo 'test123'",
-	})
-
-	if err != nil {
-		t.Fatalf("Execution failed: %v", err)
-	}
-
-	if !strings.Contains(result, "Exit Code: 0") {
-		t.Errorf("Expected exit code 0 in result: %s", result)
-	}
-
-	if !strings.Contains(result, "test123") {
-		t.Errorf("Expected 'test123' in result: %s", result)
-	}
+	t.Fatalf("tool %s not found in configs/commands.json", name)
+	return global.ToolDefinition{}
 }
 
-func TestCommandsConfig_DirectExec(t *testing.T) {
-	logger := newTestLogger(t)
-
-	fusion, err := New(
-		WithLogger(logger),
-		WithJSONConfig("../configs/commands.json"),
-	)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	tools := fusion.RegisterTools()
-
-	// Find general_commands_exec_direct tool
-	var execTool *global.ToolDefinition
-	for i := range tools {
-		if tools[i].Name == "general_commands_exec_direct" {
-			execTool = &tools[i]
-			break
-		}
-	}
-
-	if execTool == nil {
-		t.Fatal("general_commands_exec_direct tool not found")
-	}
-
-	// Test execution with arguments
-	result, err := execTool.Handler(map[string]any{
-		"executable": "/bin/echo",
-		"arguments":  []any{"hello", "world"},
-	})
-
-	if err != nil {
-		t.Fatalf("Execution failed: %v", err)
-	}
-
-	if !strings.Contains(result, "Exit Code: 0") {
-		t.Errorf("Expected exit code 0 in result: %s", result)
-	}
-
-	if !strings.Contains(result, "hello world") {
-		t.Errorf("Expected 'hello world' in result: %s", result)
-	}
-}
-
-func TestCommandsConfig_WithEnvironment(t *testing.T) {
-	logger := newTestLogger(t)
-
-	fusion, err := New(
-		WithLogger(logger),
-		WithJSONConfig("../configs/commands.json"),
-	)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	tools := fusion.RegisterTools()
-
-	var execTool *global.ToolDefinition
-	for i := range tools {
-		if tools[i].Name == "general_commands_exec" {
-			execTool = &tools[i]
-			break
-		}
-	}
-
-	if execTool == nil {
-		t.Fatal("general_commands_exec tool not found")
-	}
-
-	// Test with environment variables
-	result, err := execTool.Handler(map[string]any{
-		"command": "echo $TEST_VAR",
-		"environment": map[string]any{
-			"TEST_VAR": "hello_env",
+// TestShippedCommandsConfig runs every tool in the shipped commands.json end
+// to end with safe inputs, so the example stays correct on this platform.
+func TestShippedCommandsConfig(t *testing.T) {
+	tests := []struct {
+		name    string
+		tool    string
+		args    map[string]any
+		want    []string
+		wantErr string
+	}{
+		{
+			name: "uptime",
+			tool: "examples_uptime",
+			args: map[string]any{},
+			want: []string{"Exit Code: 0", "load average"},
 		},
-	})
-
-	if err != nil {
-		t.Fatalf("Execution failed: %v", err)
+		{
+			name: "date in the server's zone",
+			tool: "examples_date",
+			args: map[string]any{},
+			want: []string{"Exit Code: 0"},
+		},
+		{
+			name: "date in a zone from the enum",
+			tool: "examples_date",
+			args: map[string]any{"TZ": "UTC"},
+			want: []string{"Exit Code: 0", "UTC"},
+		},
+		{
+			name:    "date in a zone outside the enum",
+			tool:    "examples_date",
+			args:    map[string]any{"TZ": "Mars/Olympus"},
+			wantErr: "validation failed for parameter TZ: value must be one of",
+		},
+		{
+			name: "disk usage of /",
+			tool: "examples_disk_usage",
+			args: map[string]any{},
+			want: []string{"Exit Code: 0", "/\n"},
+		},
+		{
+			name:    "disk usage refuses a caller's options",
+			tool:    "examples_disk_usage",
+			args:    map[string]any{"options": []any{"/etc"}},
+			wantErr: "validation failed for argument options: not a parameter of this tool",
+		},
+		{
+			name: "echo words",
+			tool: "examples_echo",
+			args: map[string]any{"words": []any{"hello", "$(id)", ";", "world"}},
+			want: []string{"Exit Code: 0", "hello $(id) ; world"},
+		},
+		{
+			name: "word count of lines",
+			tool: "examples_word_count",
+			args: map[string]any{"count": "-l", "text": "one\ntwo\nthree\n"},
+			want: []string{"Exit Code: 0", "3"},
+		},
+		{
+			name: "word count of everything",
+			tool: "examples_word_count",
+			args: map[string]any{"text": "one two\n"},
+			want: []string{"Exit Code: 0", "1", "2", "8"},
+		},
+		{
+			name:    "word count with a count outside the enum",
+			tool:    "examples_word_count",
+			args:    map[string]any{"count": "--files0-from=/etc/passwd", "text": "x"},
+			wantErr: "validation failed for parameter count: value must be one of",
+		},
+		{
+			name:    "word count without text",
+			tool:    "examples_word_count",
+			args:    map[string]any{"count": "-l"},
+			wantErr: "validation failed for parameter text: parameter is required",
+		},
+		{
+			name:    "word count with empty text",
+			tool:    "examples_word_count",
+			args:    map[string]any{"text": ""},
+			wantErr: "validation failed for parameter text: parameter is required",
+		},
+		{
+			name: "search finds a line",
+			tool: "examples_search_text",
+			args: map[string]any{"phrase": "b.c", "text": "abc\nb.c here\n"},
+			want: []string{"Exit Code: 0", "b.c here"},
+		},
+		{
+			name: "search with no match is a success",
+			tool: "examples_search_text",
+			args: map[string]any{"phrase": "absent", "text": "abc\n"},
+			want: []string{"Exit Code: 1", "Status: Success"},
+		},
+		{
+			name: "search phrase that looks like an option",
+			tool: "examples_search_text",
+			args: map[string]any{"phrase": "-v", "text": "keep -v here\nother\n"},
+			want: []string{"Exit Code: 0", "keep -v here"},
+		},
+		{
+			name:    "search phrase over two lines",
+			tool:    "examples_search_text",
+			args:    map[string]any{"phrase": "a\nb", "text": "a\n"},
+			wantErr: "validation failed for parameter phrase: value does not match pattern",
+		},
 	}
-
-	if !strings.Contains(result, "Exit Code: 0") {
-		t.Errorf("Expected exit code 0 in result: %s", result)
-	}
-
-	if !strings.Contains(result, "hello_env") {
-		t.Errorf("Expected 'hello_env' in result: %s", result)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tool := shippedCommandTool(t, tt.tool)
+			result, err := tool.Handler(tt.args)
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			for _, want := range tt.want {
+				assert.Contains(t, result, want)
+			}
+		})
 	}
 }
 
-func TestCommandsConfig_DirectExecWithStdin(t *testing.T) {
-	logger := newTestLogger(t)
+// TestShippedCommandConfigsAreRestricted checks every shipped configuration
+// that defines command tools: no caller may choose the executable, and no
+// tool runs through a shell.
+func TestShippedCommandConfigsAreRestricted(t *testing.T) {
+	paths, err := filepath.Glob("../configs/*.json")
+	require.NoError(t, err)
+	examples, err := filepath.Glob("../configs/examples/*.json")
+	require.NoError(t, err)
+	paths = append(paths, examples...)
 
-	fusion, err := New(
-		WithLogger(logger),
-		WithJSONConfig("../configs/commands.json"),
-	)
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	tools := fusion.RegisterTools()
-
-	var execTool *global.ToolDefinition
-	for i := range tools {
-		if tools[i].Name == "general_commands_exec_direct" {
-			execTool = &tools[i]
-			break
+	checked := 0
+	for _, path := range paths {
+		if strings.HasSuffix(path, "schema.json") {
+			continue
+		}
+		cfg, err := LoadConfigFromFile(path)
+		require.NoError(t, err, path)
+		for groupID, group := range cfg.Commands {
+			for _, cmd := range group.Commands {
+				tool := filepath.Base(path) + ": " + groupID + "_" + cmd.ID
+				checked++
+				hasExecutable := false
+				for _, param := range cmd.Parameters {
+					if param.Location != ParameterLocationControl {
+						continue
+					}
+					switch param.Name {
+					case "executable":
+						hasExecutable = true
+						assert.True(t, param.Static, "%s: executable must be static", tool)
+					case "use_shell":
+						assert.True(t, param.Static, "%s: use_shell must be static", tool)
+						assert.NotEqual(t, true, param.Default, "%s: use_shell must not be true", tool)
+					case "shell_interpreter":
+						t.Errorf("%s: shell_interpreter must not be set", tool)
+					}
+				}
+				assert.True(t, hasExecutable, "%s: executable must be set", tool)
+			}
 		}
 	}
-
-	if execTool == nil {
-		t.Fatal("general_commands_exec_direct tool not found")
-	}
-
-	// Test with stdin
-	result, err := execTool.Handler(map[string]any{
-		"executable": "/bin/cat",
-		"stdin":      "stdin test data",
-	})
-
-	if err != nil {
-		t.Fatalf("Execution failed: %v", err)
-	}
-
-	if !strings.Contains(result, "Exit Code: 0") {
-		t.Errorf("Expected exit code 0 in result: %s", result)
-	}
-
-	if !strings.Contains(result, "stdin test data") {
-		t.Errorf("Expected 'stdin test data' in result: %s", result)
-	}
+	assert.NotZero(t, checked, "no shipped command tools found")
 }
 
 // newCommandGroupTestFusion builds a Fusion with two command groups and no
