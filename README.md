@@ -62,6 +62,16 @@ Authentication currently uses long-lived bearer tokens, a common and proven API 
 
 MCPFusion maintains an independent tenant context within it's embedded database for each API key. If used to access one or more APIs that require the user to authenticate using OAuth, the resulting tokens are stored within the tenant context for the API key. For these use cases, it is essential that a unique API key is generated for each user of the system to achieve isolation. Otherwise, one user may be granted access to an API using oauth tokens belonging to a different user, resulting in significant security and privacy issues. Similarly, if access to multiple accounts is desired, simply generate a different MCPFusion API key for each.
 
+### Remote Text in Errors
+
+Error messages are MCPFusion's own words. Text that a remote service sent,
+such as the body of a failed login or token response or the server's bytes
+quoted in a network error, is kept out of `err.Error()`. A host that embeds
+MCPFusion gets it with `fusion.RemoteText(err)` (or `errors.As` with
+`*fusion.RemoteResponseError` or `*fusion.NetworkError`) and decides how to
+present it, for example marked as untrusted before a model sees it. The
+response body of a failed API call is in `APIError.Response`, as before.
+
 ### No-Auth Mode
 
 The `--no-auth` flag disables authentication and is intended for testing, debugging, and pootentially temporarily working around broken MCP clients. This mode is **insecure** and should be used with **extreme caution.***

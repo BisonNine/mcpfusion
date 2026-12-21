@@ -6,8 +6,14 @@
 package fusion
 
 import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"syscall"
 	"time"
 )
 
@@ -279,6 +285,49 @@ func (e *CommandError) Unwrap() error {
 	return e.Cause
 }
 
+// RemoteResponseError reports a failure status that a remote service sent
+// back while MCPFusion was authenticating with it: a session_jwt login or
+// refresh request, or an OAuth2 token, token refresh or device code request.
+// Error returns MCPFusion's own text and the status code only, as "login
+// request failed with status 403". The response body was written by the
+// remote service and may contain anything, including text aimed at a model;
+// it is only in Body (RemoteText returns it), so a caller decides how to
+// present it.
+type RemoteResponseError struct {
+	// Op names the request that failed, as "login request".
+	Op string
+	// StatusCode is the HTTP status the remote service returned.
+	StatusCode int
+	// Body is the response body, exactly as received.
+	Body string
+}
+
+// Error implements the error interface.
+func (e *RemoteResponseError) Error() string {
+	return fmt.Sprintf("%s failed with status %d", e.Op, e.StatusCode)
+}
+
+// RemoteText returns the text in err's chain that came from (or may quote) a
+// remote party and that MCPFusion keeps out of the error message: the Body of
+// a *RemoteResponseError, or else the CauseText of a *NetworkError. ok is
+// false when the chain holds neither or the text is empty.
+//
+// RemoteText does not cover *APIError or *CommandError. An APIError's
+// response body was never part of its message; read it from
+// APIError.Response if wanted. A CommandError's message deliberately
+// includes the command's output.
+func RemoteText(err error) (text string, ok bool) {
+	var rre *RemoteResponseError
+	if errors.As(err, &rre) {
+		return rre.Body, rre.Body != ""
+	}
+	if netErr, found := AsNetworkError(err); found {
+		text = netErr.CauseText()
+		return text, text != ""
+	}
+	return "", false
+}
+
 // TransformationError represents errors during parameter or response transformation
 type TransformationError struct {
 	Type       string `json:"type"` // "parameter" or "response"
@@ -376,14 +425,75 @@ type NetworkError struct {
 	Timestamp     time.Time      `json:"timestamp"`
 }
 
-// Error implements the error interface
+// Error implements the error interface. It is MCPFusion's own text: the
+// method, the URL, Message and, when Cause is one MCPFusion recognises, a
+// fixed description of it ("connection refused", "timeout", "no such host",
+// "TLS certificate verification failed"). The text of Cause is left out,
+// because it can quote bytes the remote server sent (net/http's parse errors
+// quote the malformed reply, certificate errors quote certificate names, a
+// redirect error quotes the redirect target). CauseText returns it.
 func (e NetworkError) Error() string {
+	msg := fmt.Sprintf("network error for %s %s: %s", e.Method, e.URL, e.Message)
 	if e.Cause != nil {
-		return fmt.Sprintf("network error for %s %s: %s: %v",
-			e.Method, e.URL, e.Message, e.Cause)
+		if d := describeNetworkCause(e.Cause); d != "" {
+			msg += ": " + d
+		}
 	}
-	return fmt.Sprintf("network error for %s %s: %s",
-		e.Method, e.URL, e.Message)
+	return msg
+}
+
+// CauseText returns the text of Cause, or "" when there is none. It can
+// contain bytes the remote server sent, so a caller that shows it to a model
+// must mark it as untrusted. RemoteText returns the same text for any error
+// chain that holds a NetworkError.
+func (e NetworkError) CauseText() string {
+	if e.Cause == nil {
+		return ""
+	}
+	return e.Cause.Error()
+}
+
+// describeNetworkCause returns a fixed description of a transport error whose
+// kind can be told from its type alone, or "" when it cannot. Only types and
+// sentinel values are inspected, never the text, so nothing the remote server
+// sent can reach the description.
+func describeNetworkCause(err error) string {
+	var (
+		dnsErr        *net.DNSError
+		netErr        net.Error
+		errno         syscall.Errno
+		unknownAuth   x509.UnknownAuthorityError
+		hostnameErr   x509.HostnameError
+		certInvalid   x509.CertificateInvalidError
+		certVerifyErr *tls.CertificateVerificationError
+		recordErr     tls.RecordHeaderError
+		alertErr      tls.AlertError
+	)
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "request canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.As(err, &netErr) && netErr.Timeout():
+		return "timeout"
+	case errors.As(err, &certVerifyErr), errors.As(err, &unknownAuth),
+		errors.As(err, &hostnameErr), errors.As(err, &certInvalid):
+		return "TLS certificate verification failed"
+	case errors.As(err, &recordErr), errors.As(err, &alertErr):
+		return "TLS handshake failed"
+	case errors.As(err, &dnsErr):
+		if dnsErr.IsNotFound {
+			return "no such host"
+		}
+		return "DNS lookup failed"
+	case errors.As(err, &errno):
+		// The operating system's own text for the error number, such as
+		// "connection refused" or "network is unreachable".
+		return errno.Error()
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "connection closed by the server"
+	}
+	return ""
 }
 
 // Unwrap returns the underlying error
@@ -525,6 +635,26 @@ func NewNetworkErrorWithCorrelation(url, method, message string, cause error, ti
 	netErr := NewNetworkError(url, method, message, cause, timeout, retryable)
 	netErr.CorrelationID = correlationID
 	return netErr
+}
+
+// wrapTransportError wraps an error from http.Client.Do in a *NetworkError
+// whose message is MCPFusion's own (see NetworkError.Error). displayURL is the
+// URL to name in the message; pass a template rather than a URL that may
+// carry a credential. An error that already is a NetworkError is returned
+// unchanged.
+func wrapTransportError(err error, method, displayURL, message string) error {
+	if err == nil {
+		return nil
+	}
+	if _, ok := AsNetworkError(err); ok {
+		return err
+	}
+	timeout := false
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		timeout = true
+	}
+	return NewNetworkError(displayURL, method, message, err, timeout, true)
 }
 
 // categorizeHTTPError categorizes an HTTP status code into an error category

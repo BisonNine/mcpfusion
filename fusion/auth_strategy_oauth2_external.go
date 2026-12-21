@@ -128,7 +128,7 @@ func (s *OAuth2ExternalStrategy) RefreshToken(ctx context.Context, tokenInfo *To
 	// Execute request
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to send token refresh request: %w", err)
+		return nil, wrapTransportError(err, req.Method, tokenEndpoint, "failed to send token refresh request")
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -146,7 +146,7 @@ func (s *OAuth2ExternalStrategy) RefreshToken(ctx context.Context, tokenInfo *To
 		if s.logger != nil {
 			s.logger.Errorf("Token refresh request failed: status=%d, body=%s", resp.StatusCode, string(body))
 		}
-		return nil, fmt.Errorf("token refresh request failed with status %d: %s", resp.StatusCode, string(body))
+		return nil, &RemoteResponseError{Op: "token refresh request", StatusCode: resp.StatusCode, Body: string(body)}
 	}
 
 	// Parse response
