@@ -94,6 +94,11 @@ type Config struct {
 	HTTPClient *http.Client                   `json:"-"`
 	Cache      Cache                          `json:"-"`
 	ConfigPath string                         `json:"-"`
+
+	// Warnings are problems found while loading that did not stop the load,
+	// such as a validation rule written where it is ignored. A merged
+	// configuration holds the warnings of every file it came from.
+	Warnings []ConfigWarning `json:"-"`
 }
 
 // ServiceConfig represents the configuration for a single service
@@ -310,6 +315,39 @@ type ParameterConfig struct {
 	Quoted        bool              `json:"quoted,omitempty"`        // Whether to quote the parameter value
 	Static        bool              `json:"static,omitempty"`        // Whether this is a static parameter (not exposed to MCP, always uses default)
 	FileNameParam string            `json:"fileNameParam,omitempty"` // For file-location params: name of another param that provides the Content-Disposition filename
+
+	// misplacedValidation holds the validation keys the parameter's JSON
+	// had beside "validation" instead of inside it, where they are ignored.
+	misplacedValidation []string
+}
+
+// validationKeys are the JSON names of the ValidationConfig fields. They are
+// read only inside a parameter's "validation" object.
+var validationKeys = []string{"enum", "format", "maxLength", "maximum", "minLength", "minimum", "pattern"}
+
+// UnmarshalJSON notes a validation rule written beside "validation" instead
+// of inside it. Such a rule is ignored, as it always was; the load reports it
+// as a ConfigWarning.
+func (p *ParameterConfig) UnmarshalJSON(data []byte) error {
+	type plain ParameterConfig
+	var aux plain
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	aux.misplacedValidation = nil
+	for _, key := range validationKeys {
+		if _, found := fields[key]; found {
+			aux.misplacedValidation = append(aux.misplacedValidation, key)
+		}
+	}
+
+	*p = ParameterConfig(aux)
+	return nil
 }
 
 // ValidationConfig represents validation rules for a parameter
@@ -594,6 +632,9 @@ func LoadConfigFromJSONWithLogger(data []byte, configPath string, logger global.
 			"configuration validation failed", err)
 	}
 
+	config.Warnings = config.collectWarnings(configPath)
+	LogConfigWarnings(logger, configPath, config.Warnings)
+
 	// Always set ServiceKey from the config map key
 	for serviceName, service := range config.Services {
 		service.ServiceKey = serviceName
@@ -651,7 +692,11 @@ func (c *Config) ValidateWithLogger(logger global.Logger) error {
 		}
 		for i := range group.Commands {
 			command := &group.Commands[i]
-			if err := command.validateDocument(); err != nil {
+			err := command.validateParameters()
+			if err == nil {
+				err = command.validateDocument()
+			}
+			if err != nil {
 				if logger != nil {
 					logger.Errorf("Command validation failed for %s_%s: %v", groupName, command.ID, err)
 				}
@@ -1199,6 +1244,62 @@ func (p *ParameterConfig) ValidateWithLogger(serviceName, endpointID string, log
 	return nil
 }
 
+// validateParameters checks each parameter's validation rules (a pattern
+// that compiles, sensible lengths) and the success_exit_codes setting.
+func (c *CommandConfig) validateParameters() error {
+	for i := range c.Parameters {
+		param := &c.Parameters[i]
+		if param.Validation != nil {
+			if err := param.Validation.Validate(); err != nil {
+				return fmt.Errorf("parameter %s: %w", param.Name, err)
+			}
+		}
+		if param.Name == successExitCodesParam && param.Location == ParameterLocationControl {
+			if err := validateSuccessExitCodes(param); err != nil {
+				return fmt.Errorf("parameter %s: %w", param.Name, err)
+			}
+		}
+	}
+	return nil
+}
+
+// successExitCodesParam is the control parameter that lists the non-zero
+// exit codes a command tool counts as a success.
+const successExitCodesParam = "success_exit_codes"
+
+// validateSuccessExitCodes checks the success_exit_codes control parameter:
+// static, so a caller can never set it, of type array, with a default that
+// is a list of exit codes.
+func validateSuccessExitCodes(param *ParameterConfig) error {
+	if !param.Static {
+		return fmt.Errorf(`must be "static": true`)
+	}
+	if param.Type != ParameterTypeArray {
+		return fmt.Errorf(`type must be "array"`)
+	}
+	_, err := exitCodes(param.Default)
+	return err
+}
+
+// exitCodes converts a success_exit_codes value, a list of integers from 0
+// to 255 as decoded from JSON, to exit codes.
+func exitCodes(value any) ([]int, error) {
+	list, ok := value.([]any)
+	if !ok {
+		return nil, fmt.Errorf("default must be a list of exit codes, integers from 0 to 255")
+	}
+	codes := make([]int, 0, len(list))
+	for _, entry := range list {
+		number, ok := entry.(float64)
+		if !ok || number != float64(int(number)) || number < 0 || number > 255 {
+			shown, _ := json.Marshal(entry)
+			return nil, fmt.Errorf("%s is not an exit code (an integer from 0 to 255)", shown)
+		}
+		codes = append(codes, int(number))
+	}
+	return codes, nil
+}
+
 // Validate validates a parameter configuration
 func (p *ParameterConfig) Validate() error {
 	return p.ValidateWithLogger("", "", nil)
@@ -1228,6 +1329,13 @@ func (v *ValidationConfig) ValidateWithLogger(serviceName, endpointID, parameter
 			logger.Errorf("Service %s: endpoint %s parameter %s minLength cannot be negative: %d", serviceName, endpointID, parameterName, *v.MinLength)
 		}
 		return fmt.Errorf("minLength cannot be negative")
+	}
+
+	if v.Minimum != nil && v.Maximum != nil && *v.Minimum > *v.Maximum {
+		if logger != nil {
+			logger.Errorf("Service %s: endpoint %s parameter %s minimum (%v) cannot be greater than maximum (%v)", serviceName, endpointID, parameterName, *v.Minimum, *v.Maximum)
+		}
+		return fmt.Errorf("minimum cannot be greater than maximum")
 	}
 
 	if v.MaxLength != nil && v.MinLength != nil && *v.MaxLength > 0 && *v.MinLength > *v.MaxLength {
@@ -1547,6 +1655,7 @@ func (c *Config) Clone() (*Config, error) {
 	clone := &Config{
 		ConfigPath: c.ConfigPath,
 		Services:   make(map[string]*ServiceConfig),
+		Warnings:   append([]ConfigWarning(nil), c.Warnings...),
 	}
 
 	if err := json.Unmarshal(data, &clone.Services); err != nil {
@@ -1569,6 +1678,7 @@ func (c *Config) MergeConfig(other *Config) error {
 		}
 		c.Services[serviceName] = service
 	}
+	c.Warnings = append(c.Warnings, other.Warnings...)
 
 	return c.Validate()
 }

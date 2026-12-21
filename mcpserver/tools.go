@@ -39,10 +39,17 @@ func (s *MCPServer) AddTools() {
 				var toolOption mcp.ToolOption
 				switch param.Type {
 				case "string":
+					if param.Format != "" {
+						options = append(options, schemaFormat(param.Format))
+					}
 					toolOption = mcp.WithString(param.Name, options...)
-				case "integer":
-					toolOption = mcp.WithNumber(param.Name, options...)
-				case "number":
+				case "integer", "number":
+					if param.Minimum != nil {
+						options = append(options, mcp.Min(*param.Minimum))
+					}
+					if param.Maximum != nil {
+						options = append(options, mcp.Max(*param.Maximum))
+					}
 					toolOption = mcp.WithNumber(param.Name, options...)
 				case "boolean":
 					toolOption = mcp.WithBoolean(param.Name, options...)
@@ -119,5 +126,12 @@ func (s *MCPServer) AddTools() {
 				return mcp.NewToolResultText(result), nil
 			})
 		}
+	}
+}
+
+// schemaFormat sets a string property's JSON Schema "format".
+func schemaFormat(format string) mcp.PropertyOption {
+	return func(schema map[string]any) {
+		schema["format"] = format
 	}
 }

@@ -245,6 +245,40 @@ func (e APIError) IsTransient() bool {
 		e.Category == ErrorCategoryServer
 }
 
+// CommandError reports a command tool call whose command did not succeed: it
+// could not be started, exited with a non-zero code, was killed by a signal,
+// or timed out. Error returns a one-line summary followed by the full report
+// (exit code, execution time, standard output and standard error), so a
+// client that shows only the error text still sees what the command wrote.
+type CommandError struct {
+	// ExitCode is the command's exit code, or -1 when it did not exit
+	// normally (not started, killed by a signal, timed out).
+	ExitCode int
+	// Signal is the signal that killed the command, as "9 (killed)", or
+	// empty when no signal did.
+	Signal string
+	// TimedOut is true when the command ran past its configured timeout.
+	TimedOut bool
+	// Stdout and Stderr are the command's captured output.
+	Stdout string
+	Stderr string
+	// Cause is why the command could not be started; nil when it started.
+	Cause error
+
+	summary string
+	report  string
+}
+
+// Error implements the error interface.
+func (e *CommandError) Error() string {
+	return e.summary + "\n\n" + e.report
+}
+
+// Unwrap returns the reason the command could not be started, if any.
+func (e *CommandError) Unwrap() error {
+	return e.Cause
+}
+
 // TransformationError represents errors during parameter or response transformation
 type TransformationError struct {
 	Type       string `json:"type"` // "parameter" or "response"

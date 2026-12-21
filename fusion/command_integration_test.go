@@ -6,7 +6,8 @@
 package fusion
 
 import (
-	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -20,57 +21,61 @@ func newTestLogger(t *testing.T) *testlogger.Logger {
 	return testlogger.New(t)
 }
 
-func TestKaliConfig_Nmap(t *testing.T) {
-	// Skip if nmap not installed
-	executor := NewCommandExecutor()
-	checkResult := executor.Execute(context.Background(), ExecutionConfig{
-		Executable:    "/usr/bin/which",
-		Args:          []string{"nmap"},
-		CaptureStdout: true,
-		Timeout:       5,
-	})
-
-	if checkResult.ExitCode != 0 {
-		t.Skip("nmap not installed, skipping test")
+// TestJSONConfigFileCommand loads a command tool from a JSON file and runs
+// it, with a flag argument, a prefixed argument and stdin.
+func TestJSONConfigFileCommand(t *testing.T) {
+	const config = `{
+  "commands": {
+    "text": {
+      "name": "Text tools",
+      "commands": [{
+        "id": "search",
+        "name": "Search",
+        "description": "Search text",
+        "parameters": [
+          {"name": "-i", "type": "boolean", "location": "argument"},
+          {"name": "phrase", "type": "string", "required": true, "location": "argument", "prefix": "-e"},
+          {"name": "text", "type": "string", "required": true, "location": "stdin"},
+          {"name": "executable", "type": "string", "location": "control", "default": "/usr/bin/grep", "static": true}
+        ]
+      }]
+    }
+  }
+}`
+	path := filepath.Join(t.TempDir(), "text.json")
+	if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
 	}
 
-	// Load config and test
-	logger := newTestLogger(t)
-	fusion, err := New(
-		WithLogger(logger),
-		WithJSONConfig("../configs/kali.json"),
-	)
+	fusion, err := New(WithLogger(newTestLogger(t)), WithJSONConfig(path))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 
+	var tool *global.ToolDefinition
 	tools := fusion.RegisterTools()
-
-	var nmapTool *global.ToolDefinition
 	for i := range tools {
-		if tools[i].Name == "kali_nmap" {
-			nmapTool = &tools[i]
+		if tools[i].Name == "text_search" {
+			tool = &tools[i]
 			break
 		}
 	}
-
-	if nmapTool == nil {
-		t.Fatal("kali_nmap tool not found")
+	if tool == nil {
+		t.Fatal("text_search tool not found")
 	}
 
-	// Test with basic scan
-	result, err := nmapTool.Handler(map[string]any{
-		"target": "127.0.0.1",
-		"ports":  "22",
+	result, err := tool.Handler(map[string]any{
+		"-i":     true,
+		"phrase": "hello",
+		"text":   "Hello there\nbye\n",
 	})
-
 	if err != nil {
 		t.Fatalf("Execution failed: %v", err)
 	}
-
-	t.Logf("Nmap result: %s", result)
-
-	if !strings.Contains(result, "Exit Code:") {
-		t.Errorf("Expected exit code in result: %s", result)
+	if !strings.Contains(result, "Exit Code: 0") || !strings.Contains(result, "Hello there") {
+		t.Errorf("result = %q, want exit code 0 and the matching line", result)
+	}
+	if strings.Contains(result, "bye") {
+		t.Errorf("result = %q, want only the matching line", result)
 	}
 }

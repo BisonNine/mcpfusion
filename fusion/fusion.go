@@ -422,6 +422,8 @@ func WithConfigDir(dir string) Option {
 				}
 				merged.Commands[name] = grp
 			}
+			merged.Warnings = append(merged.Warnings, cfg.Warnings...)
+			LogConfigWarnings(f.logger, path, cfg.Warnings)
 			loaded++
 		}
 
@@ -1093,6 +1095,7 @@ func (f *Fusion) ReloadConfig() error {
 	if err != nil {
 		return NewConfigurationError("config", "", "failed to reload configuration", err)
 	}
+	LogConfigWarnings(f.logger, newConfig.ConfigPath, newConfig.Warnings)
 
 	// Update configuration
 	f.config = newConfig

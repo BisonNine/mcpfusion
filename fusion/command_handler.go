@@ -44,11 +44,11 @@ func (h *CommandHandler) Handle(ctx context.Context, args map[string]any) (strin
 // standard output as a document when the command has a document block and
 // succeeded with output. The text is the same either way.
 func (h *CommandHandler) HandleDocument(ctx context.Context, args map[string]any) (string, []global.Document, error) {
-	// Refuse an argument the tool does not define, or a value outside a
-	// declared enum, before anything runs.
+	// Refuse an argument the tool does not define, or a value its
+	// parameter's validation rules reject, before anything runs.
 	err := h.checkArgumentNames(args)
 	if err == nil {
-		err = h.checkEnums(args)
+		err = h.checkValidation(args)
 	}
 	if err != nil {
 		if h.fusion.logger != nil {
@@ -74,22 +74,22 @@ func (h *CommandHandler) HandleDocument(ctx context.Context, args map[string]any
 		status := "success"
 		if result.TimedOut {
 			status = "timeout"
-		} else if result.ExitCode != 0 {
+		} else if result.ExitCode != 0 && !result.AcceptedExitCode {
 			status = "failed"
 		}
 		h.fusion.logger.Infof("Command %s_%s completed: status=%s exit_code=%d duration=%.2fs",
 			h.commandGroup.Name, h.command.ID, status, result.ExitCode, result.Duration.Seconds())
 	}
 
-	// Return error on timeout so MCP client knows it's not a normal success
-	if result.TimedOut {
-		return h.executor.FormatResponse(result), nil,
-			fmt.Errorf("command timed out after %d seconds (configured timeout limit reached)", execConfig.Timeout)
+	// A command that did not exit 0 is an error result, as a failed API call
+	// is; the error's text carries the exit code and the output.
+	if err := h.executor.failure(result, execConfig.Timeout); err != nil {
+		return "", nil, err
 	}
 
-	// A command that failed, or wrote nothing, has no document to deliver.
+	// A command that wrote nothing has no document to deliver.
 	var documents []global.Document
-	if h.command.Document != nil && result.ExitCode == 0 && result.Error == nil && result.Stdout != "" {
+	if h.command.Document != nil && result.Stdout != "" {
 		documents = []global.Document{h.command.documentFor(args, result.Stdout)}
 	}
 
@@ -141,20 +141,31 @@ func (h *CommandHandler) checkArgumentNames(args map[string]any) error {
 		strings.Join(unknown, ", "), takes)
 }
 
-// checkEnums checks each supplied argument against its parameter's declared
-// enum, compared as the string the command would receive. An absent argument
-// is not checked; its default, if any, is used as configured. A static
-// parameter is not checked: the caller's value for it is never used.
-func (h *CommandHandler) checkEnums(args map[string]any) error {
+// checkValidation refuses a call missing a required argument and applies each
+// supplied argument's validation rules (pattern, length and enum), with the
+// validator endpoint tools use. The enum is compared as the string the
+// command would receive. An absent optional argument is not checked; its
+// default, if any, is used as configured. A static parameter
+// is not checked: the caller's value for it is never used. Like the endpoint
+// validator, it may rewrite an argument in args (an ISO date given for a
+// YYYYMMDD pattern).
+func (h *CommandHandler) checkValidation(args map[string]any) error {
+	validator := NewValidator(WithLogger(h.fusion.logger))
 	for _, param := range h.command.Parameters {
 		if param.Static {
 			continue
 		}
 		value, exists := lookupArg(args, param.Name)
 		if !exists {
+			if param.Required {
+				return NewValidationError(param.Name, nil, "required", "parameter is required")
+			}
 			continue
 		}
-		if err := checkEnum(param, value, h.valueToString); err != nil {
+		if param.Validation == nil {
+			continue
+		}
+		if err := validator.applyValidationRules(param, value, args, commandValueString); err != nil {
 			return err
 		}
 	}
@@ -253,6 +264,9 @@ func (h *CommandHandler) handleControlParameter(config *ExecutionConfig, name st
 		if b, ok := value.(bool); ok {
 			config.CaptureStderr = b
 		}
+	case successExitCodesParam:
+		// Checked when the configuration loads (see exitCodes).
+		config.SuccessExitCodes, _ = exitCodes(value)
 	}
 }
 
@@ -350,8 +364,13 @@ func (h *CommandHandler) handleStdinParameter(config *ExecutionConfig, value any
 	config.Stdin = h.valueToString(value)
 }
 
-// valueToString converts a value to string
+// valueToString converts a value to the string the command receives.
 func (h *CommandHandler) valueToString(value any) string {
+	return commandValueString(value)
+}
+
+// commandValueString converts a value to the string a command receives.
+func commandValueString(value any) string {
 	if value == nil {
 		return ""
 	}

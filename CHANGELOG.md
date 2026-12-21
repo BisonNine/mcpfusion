@@ -3,6 +3,180 @@
 Breaking changes to exported identifiers, signatures or behaviour, for the
 applications that import MCPFusion packages.
 
+## 0.4.21
+
+### Added
+
+- `fusion.CommandError`, the error a command tool returns when its command
+  does not exit with code 0 (see Changed), and `ExecutionResult.Signal`, the
+  signal that killed a command, as `9 (killed)`.
+- Configuration load warnings. A file still loads, exactly as before, when a
+  parameter has `enum`, `pattern`, `minLength`, `maxLength`, `minimum`,
+  `maximum` or `format` beside `validation` instead of inside it (the key
+  stays ignored), or a `default` that is not one of its `validation.enum`
+  values (it is still used when a call leaves the parameter out). Each such
+  parameter is now reported as a `fusion.ConfigWarning` (`File`, `Service` or
+  `CommandGroup`, `Tool`, `Parameter`, `Keys`, `Message`; `String()` gives
+  one line), for example `configs/trello.json: service trello, tool
+  trello_create_label, parameter color: "enum" is ignored outside
+  "validation"; move it under "validation" to enforce it, or delete it`.
+  The warnings are in the new `Config.Warnings`, and are returned by the new
+  `(*Fusion).ConfigWarnings()` and `(*config.Manager).ConfigWarnings()`. They
+  are logged at WARN wherever a logger is available (one summary line per
+  file, then one line per warning): by the stand-alone server at start-up,
+  `WithJSONConfig`, `WithJSONConfigData`, `WithConfigDir` and
+  `(*Fusion).ReloadConfig`. Warnings also cover a `default` outside the
+  parameter's `minimum`/`maximum`, a range on a parameter that is not
+  `number` or `integer`, a `format` on one that is not `string`, and an
+  unknown `format`. The new `fusion.LogConfigWarnings` logs a list
+  the same way. Every configuration shipped up to 0.4.20 loads; the
+  `microsoft365.json`, `trello.json` and `google-workspace.json` shipped up
+  to 0.4.20 produce warnings, and those shipped now produce none.
+
+- A command can list the non-zero exit codes that count as a success, with
+  a new control parameter `success_exit_codes`: `"type": "array"`,
+  `"location": "control"`, `"static": true` and a `default` that is a list
+  of integers from 0 to 255, e.g. `[1]` for a `grep` search, where exit
+  code 1 means no line matched. Exit code 0 is always a success,
+  listed or not. A listed code gives a successful result like exit code 0
+  (`Status: Success`, the exit code shown in the text, and the document
+  for a command with a `document` block); any other code is still an error
+  result, as are a timeout, a signal and a failure to start. Without the
+  parameter only 0 succeeds. It must be static, so a caller can never set
+  it (naming it in a call is refused), and configuration loading fails on
+  one that is not static, not of type `array`, or whose `default` is not a
+  list of exit codes. `ExecutionConfig.SuccessExitCodes` and
+  `ExecutionResult.AcceptedExitCode` are new.
+
+### Changed
+
+- **BREAKING** A command tool whose command does not exit with code 0 now
+  returns an error result instead of a successful one. This covers a command
+  that could not be started (executable missing, not executable, permission
+  denied), exited with a non-zero code, or was killed by a signal; a timeout
+  was already an error. An MCP client now gets `isError: true`; a host using
+  `ToolSpecDefinitions` gets `IsError` and `Err` set and an empty `ForLLM`,
+  as for a failed API call; the handlers in `RegisterTools` return an empty
+  string and the error. The error is a `*fusion.CommandError` (fields
+  `ExitCode`, `Signal`, `TimedOut`, `Stdout`, `Stderr`, `Cause`) whose text is
+  a first line saying what happened (`command exited with code 3`, `command
+  could not be started: ...`, `command was killed by signal 9 (killed)`,
+  `command timed out after 60 seconds (configured timeout limit reached)`),
+  a blank line, and the same report a successful call returns: exit code,
+  execution time, status, standard output and standard error. A timeout
+  error used to carry only its first line over MCP; it now carries the
+  report too, so the output written before the timeout is no longer lost.
+  A command that exits 0 is unchanged, as is one that exits with a code its
+  `success_exit_codes` lists (see Added). Migration: a host or prompt that
+  read `Status: Failed` or the exit code from a successful result must treat
+  the error result as the failure; the same text is in the error. A command
+  whose non-zero exit code is a normal result (a scanner's "found
+  something", grep's "no match") should list it in `success_exit_codes`.
+- **BREAKING** A command tool now applies a parameter's `validation.pattern`,
+  `validation.minLength` and `validation.maxLength` to the caller's argument
+  before the command runs, with the validator endpoint tools use (`enum` was
+  already applied). A call that breaks one fails with a
+  `*fusion.ValidationError` reading, for example, `validation failed for
+  parameter code: value does not match pattern: ^[A-Z]{4}$ (value: cyyz)`.
+  As for endpoint tools, `pattern` and the lengths apply to strings, an
+  ISO date given for the pattern `^\d{8}$` is converted to `YYYYMMDD`, and
+  absent, empty and static arguments are not checked. Migration: correct
+  the rule, or the call.
+- **BREAKING** `validation.minimum`, `validation.maximum` and
+  `validation.format` are now enforced, for endpoint and command tools
+  alike; they were hints. The bounds are inclusive and apply to `number` and
+  `integer` parameters, to numbers and numeric strings; a value that is not
+  a number is handled as before (an endpoint tool refuses it as `expected
+  number type`, a command tool passes it on). The formats enforced are
+  `date`, `date-time` and `time` (RFC 3339), `email` (a bare address),
+  `uri` and `url` (absolute, with a host), `uuid`, `ipv4`, `ipv6` and
+  `hostname`, on `string` parameters, checked on the value as sent; their
+  exact definitions are in `docs/config.md`, "Formats". A call that breaks
+  one fails with a `*fusion.ValidationError`, for example `validation
+  failed for parameter $top: must be at most 1000 (value: 2000)` or
+  `validation failed for parameter day: value must be an RFC 3339 date
+  (YYYY-MM-DD), such as 2026-01-31 (value: 31/01/2026)`. The MCP tool
+  schema now carries `minimum`, `maximum` and `format` as JSON Schema
+  keywords (they were only in the description). Configuration loading now
+  fails when `minimum` is greater than `maximum`, and warns (see Added) on a
+  default outside its range, a range on a non-numeric parameter, a format on
+  a non-string parameter and an unknown format, none of which is enforced
+  except the range on the call. Migration: widen or remove a range or
+  format that refuses values the service accepts, or correct the call. The
+  ranges in the configurations shipped up to 0.4.20 are now enforced if an
+  install still has those files; see the next entry for the ones that were
+  too narrow.
+- Shipped configuration ranges, checked against each service's
+  documentation before being enforced. Corrected: `wxus` `geocode` `limit`
+  is now 1-40 (Nominatim's maximum; it was 1-10), and `wxca` `city_search`,
+  `city_list` and `city_near_coordinates` `limit` are now 1-10000 (the
+  GeoMet OGC API maximum; they were 1-100 and 1-500). Removed, because the
+  service documents no such limit or accepts more: the maximum of 1000 on
+  `$top` for the Microsoft 365 calendar, calendar list, mail folder,
+  contact and file tools (kept for the message tools, where Graph documents
+  1-1000); the minimum on `reminderMinutesBeforeStart`; the minimum on the
+  Traccar `deviceId`; the Trello `search` `cards_limit` and `boards_limit`
+  and `get_board_actions` `limit` ranges; the maximum on Elasticsearch
+  `size` (the index's `max_result_window` decides); and the Google contacts
+  search `pageSize` range (Google caps larger values at 30 rather than
+  refusing them). The descriptions keep the guidance.
+- **BREAKING** Configuration loading now fails on a command parameter whose
+  `validation.pattern` does not compile or whose `validation.minLength` is
+  negative or greater than `maxLength`, as it already did for endpoint
+  parameters (such a rule is now applied to command calls, where it would
+  fail every call). No configuration shipped up to 0.4.20 is affected.
+  Migration: correct the rule.
+- `configs/microsoft365.json`: `showAs`, `importance` and
+  `onlineMeetingProvider` now have their allowed values under `validation`,
+  so they are published in the tool schema and enforced. The `$orderby`
+  parameters lose their top-level list, which was ignored and was narrower
+  than what Microsoft Graph accepts; their descriptions give examples
+  instead, and any value is still passed through.
+- `configs/trello.json`: `trello_get_board_lists` `filter` now enforces
+  `all`, `closed`, `none` or `open`. The ignored lists on
+  `trello_get_member_boards` `filter` (which takes a comma-separated list)
+  and `trello_create_label` `color` are removed and described instead; any
+  value is still passed through.
+- `configs/google-workspace.json`: the Drive `orderBy` enum now holds every
+  sort key Google documents, including `name_natural`, each also with
+  ` desc`. A call with `modifiedTime desc` (the default) or another
+  descending order was refused before.
+- `configs/schema.json` no longer lists `enum` and `pattern` as parameter
+  properties; they belong in `validation`.
+- **BREAKING** `configs/commands.json` no longer defines the
+  `general_commands_exec` and `general_commands_exec_direct` tools, which
+  ran any command a caller gave (through `/bin/sh`, or any executable by
+  path). It is now a teaching example, the `examples` group, with six
+  read-only tools: `examples_uptime`, `examples_date`,
+  `examples_disk_usage`, `examples_echo`, `examples_word_count`, and
+  `examples_search_text`; `docs/commands.md` walks through it. A copy of
+  the old file in an existing install keeps working unchanged. Anyone who
+  wants a tool that runs any command must now write one deliberately;
+  `docs/commands.md` ("The Shipped Example") says why it is not shipped.
+
+### Removed
+
+- One command configuration that was shipped in `configs/` is no longer
+  included. A copy in an existing install keeps working unchanged.
+
+### Fixed
+
+- A command tool now refuses a call that leaves out a parameter marked
+  `"required": true` (or gives it as `null` or an empty string), with
+  `validation failed for parameter <name>: parameter is required`, as an
+  endpoint tool does. The command used to run without it.
+
+- A command tool's timeout now stops the command when it is due. It used to
+  wait until every process the command started had closed its output, so
+  `sh -c "...; sleep 10"` with a 1 second timeout took 10 seconds, and a
+  background child could keep running after the call returned. On Linux and
+  macOS a command now runs in its own process group: on a timeout (or when
+  the server shuts down) the group is sent SIGTERM, and after
+  `kill_grace_period` seconds (default 5) anything still running in it is
+  sent SIGKILL and the command's output is closed, keeping what was written
+  so far. `kill_grace_period` was documented but had no effect before; 0
+  now means SIGKILL at once.
+
 ## 0.4.20
 
 ### Security

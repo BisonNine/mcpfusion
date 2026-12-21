@@ -70,7 +70,7 @@ func (v *Validator) ValidateParameters(params []ParameterConfig, args map[string
 
 		// Apply additional validation rules
 		if param.Validation != nil {
-			if err := v.applyValidationRules(param, value, args); err != nil {
+			if err := v.applyValidationRules(param, value, args, formatAny); err != nil {
 				if v.logger != nil {
 					v.logger.Errorf("Validation rule failed for parameter %s: %v", param.Name, err)
 				}
@@ -153,10 +153,24 @@ func (v *Validator) validateType(param ParameterConfig, value any) error {
 	return nil
 }
 
-// applyValidationRules applies additional validation rules to a parameter
-// It may modify the args map to auto-convert compatible date formats
-func (v *Validator) applyValidationRules(param ParameterConfig, value any, args map[string]any) error {
+// formatAny is how an endpoint tool turns a value into the string it sends.
+func formatAny(value any) string {
+	return fmt.Sprintf("%v", value)
+}
+
+// applyValidationRules applies the parameter's validation rules (pattern,
+// length and enum) to value. Endpoint and command tools both use it; format
+// is how the tool kind turns a value into the string it uses, for the enum
+// comparison. It may modify the args map to auto-convert compatible date
+// formats.
+func (v *Validator) applyValidationRules(param ParameterConfig, value any, args map[string]any, format func(any) string) error {
 	validation := param.Validation
+
+	// Format validation for strings, on the value as the caller sent it
+	// (before any conversion below).
+	if err := checkFormat(param, value); err != nil {
+		return err
+	}
 
 	// Pattern validation for strings
 	if validation.Pattern != "" {
@@ -203,13 +217,89 @@ func (v *Validator) applyValidationRules(param ParameterConfig, value any, args 
 	}
 
 	// Enum validation
-	if err := checkEnum(param, value, func(v any) string { return fmt.Sprintf("%v", v) }); err != nil {
+	if err := checkEnum(param, value, format); err != nil {
 		return err
 	}
 
-	// Numeric range validation not supported yet in ValidationConfig
+	// Numeric range validation
+	if err := checkRange(param, value); err != nil {
+		return err
+	}
 
 	return nil
+}
+
+// isNumericType reports whether a parameter type takes numbers, so a
+// minimum or maximum applies to it.
+func isNumericType(t ParameterType) bool {
+	return t == ParameterTypeNumber || t == ParameterTypeInteger
+}
+
+// numericValue returns value as a number: a Go number, or a string that
+// parses as one, as the engine accepts for a number parameter.
+func numericValue(value any) (float64, bool) {
+	switch v := value.(type) {
+	case float64:
+		return v, true
+	case float32:
+		return float64(v), true
+	case int:
+		return float64(v), true
+	case int32:
+		return float64(v), true
+	case int64:
+		return float64(v), true
+	case string:
+		n, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		return n, err == nil
+	default:
+		return 0, false
+	}
+}
+
+// formatNumber writes a limit or value without a trailing ".0".
+func formatNumber(n float64) string {
+	return strconv.FormatFloat(n, 'f', -1, 64)
+}
+
+// checkRange applies the parameter's inclusive minimum and maximum to a
+// number or integer parameter's value. A value that is not a number is
+// left to the type check, as before.
+func checkRange(param ParameterConfig, value any) error {
+	v := param.Validation
+	if v == nil || (v.Minimum == nil && v.Maximum == nil) || !isNumericType(param.Type) {
+		return nil
+	}
+	n, ok := numericValue(value)
+	if !ok {
+		return nil
+	}
+	if v.Minimum != nil && n < *v.Minimum {
+		return NewValidationError(param.Name, formatNumber(n), "minimum",
+			fmt.Sprintf("must be at least %s", formatNumber(*v.Minimum)))
+	}
+	if v.Maximum != nil && n > *v.Maximum {
+		return NewValidationError(param.Name, formatNumber(n), "maximum",
+			fmt.Sprintf("must be at most %s", formatNumber(*v.Maximum)))
+	}
+	return nil
+}
+
+// checkFormat applies the parameter's format to a string parameter's string
+// value. A format the engine does not know is a hint only.
+func checkFormat(param ParameterConfig, value any) error {
+	if param.Validation == nil || param.Validation.Format == "" || param.Type != ParameterTypeString {
+		return nil
+	}
+	format, known := valueFormats[param.Validation.Format]
+	if !known {
+		return nil
+	}
+	str, ok := value.(string)
+	if !ok || format.valid(str) {
+		return nil
+	}
+	return NewValidationError(param.Name, str, "format", "value must be "+format.expected)
 }
 
 // checkEnum returns a validation error when param declares an enum and value

@@ -1,183 +1,28 @@
 {
   "services": {},
   "commands": {
-    "general_commands": {
-      "name": "General Command Execution",
-      "description": "Execute arbitrary system commands with arguments and environment variables",
+    "examples": {
+      "name": "Example commands",
+      "description": "A teaching example: small, read-only commands that show each feature of a command tool. Copy and adapt it; it is not meant to be useful on its own.",
       "commands": [
         {
-          "id": "exec",
-          "name": "Execute Command",
-          "description": "Execute any system command with optional arguments and environment variables. Command runs through shell interpreter for maximum flexibility.",
-          "parameters": [
-            {
-              "name": "command",
-              "description": "Command to execute (can include shell syntax, pipes, redirects, etc.)",
-              "type": "string",
-              "required": true,
-              "location": "argument",
-              "examples": [
-                "echo 'Hello World'",
-                "ls -la /tmp",
-                "curl -s https://api.example.com/data | jq '.results'",
-                "find . -name '*.txt' -exec cat {} \\;"
-              ]
-            },
-            {
-              "name": "environment",
-              "description": "Environment variables as key-value pairs (e.g., {\"API_KEY\": \"secret\", \"LOG_LEVEL\": \"debug\"})",
-              "type": "object",
-              "required": false,
-              "location": "environment",
-              "examples": [
-                {
-                  "API_KEY": "your-api-key",
-                  "LOG_LEVEL": "info"
-                },
-                {
-                  "PATH": "/usr/local/bin:/usr/bin:/bin"
-                },
-                {
-                  "HOME": "/tmp",
-                  "USER": "testuser"
-                }
-              ]
-            },
-            {
-              "name": "cwd",
-              "description": "Working directory for command execution",
-              "type": "string",
-              "required": false,
-              "location": "control",
-              "examples": [
-                "/tmp",
-                "/home/user",
-                "/opt/project"
-              ]
-            },
-            {
-              "name": "timeout",
-              "description": "Command timeout in seconds (default: 300)",
-              "type": "integer",
-              "required": false,
-              "location": "control",
-              "default": 300
-            },
-            {
-              "name": "use_shell",
-              "type": "boolean",
-              "location": "control",
-              "default": true,
-              "static": true
-            },
-            {
-              "name": "shell_interpreter",
-              "type": "string",
-              "location": "control",
-              "default": "/bin/sh",
-              "static": true
-            },
-            {
-              "name": "capture_stdout",
-              "type": "boolean",
-              "location": "control",
-              "default": true,
-              "static": true
-            },
-            {
-              "name": "capture_stderr",
-              "type": "boolean",
-              "location": "control",
-              "default": true,
-              "static": true
-            }
-          ]
-        },
-        {
-          "id": "exec_direct",
-          "name": "Execute Command (Direct)",
-          "description": "Execute a command directly without shell interpretation. Safer for untrusted input but requires exact executable path and separate arguments.",
+          "id": "uptime",
+          "name": "System uptime",
+          "description": "Show how long the system has been running and its load averages.",
           "parameters": [
             {
               "name": "executable",
-              "description": "Full path to executable (e.g., /usr/bin/ls, /bin/cat)",
               "type": "string",
-              "required": true,
               "location": "control",
-              "examples": [
-                "/usr/bin/ls",
-                "/bin/cat",
-                "/usr/bin/python3",
-                "/usr/bin/nmap"
-              ]
-            },
-            {
-              "name": "arguments",
-              "description": "Array of command-line arguments",
-              "type": "array",
-              "required": false,
-              "location": "arglist",
-              "examples": [
-                [
-                  "-la",
-                  "/tmp"
-                ],
-                [
-                  "--version"
-                ],
-                [
-                  "-p",
-                  "80,443",
-                  "192.168.1.1"
-                ]
-              ],
-              "items": "string"
-            },
-            {
-              "name": "environment",
-              "description": "Environment variables as key-value pairs",
-              "type": "object",
-              "required": false,
-              "location": "environment",
-              "examples": [
-                {
-                  "API_KEY": "your-api-key"
-                },
-                {
-                  "PATH": "/usr/local/bin:/usr/bin"
-                }
-              ]
-            },
-            {
-              "name": "stdin",
-              "description": "Data to send to command's standard input",
-              "type": "string",
-              "required": false,
-              "location": "stdin",
-              "examples": [
-                "line1\nline2\nline3",
-                "{\"key\": \"value\"}",
-                "test data"
-              ]
-            },
-            {
-              "name": "cwd",
-              "description": "Working directory for command execution",
-              "type": "string",
-              "required": false,
-              "location": "control",
-              "examples": [
-                "/tmp",
-                "/home/user"
-              ]
+              "default": "/usr/bin/uptime",
+              "static": true
             },
             {
               "name": "timeout",
-              "description": "Command timeout in seconds (default: 300)",
               "type": "integer",
-              "required": false,
               "location": "control",
-              "default": 300
+              "default": 10,
+              "static": true
             },
             {
               "name": "use_shell",
@@ -185,19 +30,200 @@
               "location": "control",
               "default": false,
               "static": true
+            }
+          ]
+        },
+        {
+          "id": "date",
+          "name": "Current date and time",
+          "description": "Show the current date and time, in the server's time zone or in the time zone given.",
+          "parameters": [
+            {
+              "name": "TZ",
+              "description": "Time zone to show the time in. Leave it out for the server's own time zone.",
+              "type": "string",
+              "required": false,
+              "location": "environment",
+              "validation": {
+                "enum": ["UTC", "America/Toronto", "America/Vancouver", "Europe/London", "Asia/Tokyo"]
+              }
             },
             {
-              "name": "capture_stdout",
-              "type": "boolean",
+              "name": "executable",
+              "type": "string",
               "location": "control",
-              "default": true,
+              "default": "/bin/date",
               "static": true
             },
             {
-              "name": "capture_stderr",
-              "type": "boolean",
+              "name": "timeout",
+              "type": "integer",
               "location": "control",
-              "default": true,
+              "default": 10,
+              "static": true
+            }
+          ]
+        },
+        {
+          "id": "disk_usage",
+          "name": "Disk usage of the root file system",
+          "description": "Show the size, used space and free space of the file system that holds /.",
+          "parameters": [
+            {
+              "name": "options",
+              "type": "array",
+              "items": "string",
+              "location": "arglist",
+              "default": ["-h", "/"],
+              "static": true
+            },
+            {
+              "name": "executable",
+              "type": "string",
+              "location": "control",
+              "default": "/bin/df",
+              "static": true
+            },
+            {
+              "name": "timeout",
+              "type": "integer",
+              "location": "control",
+              "default": 10,
+              "static": true
+            }
+          ]
+        },
+        {
+          "id": "echo",
+          "name": "Echo words",
+          "description": "Print the words given, separated by spaces. No shell is involved, so the words are printed exactly as given.",
+          "parameters": [
+            {
+              "name": "words",
+              "description": "Words to print.",
+              "type": "array",
+              "items": "string",
+              "required": true,
+              "location": "arglist",
+              "examples": [["hello", "world"]]
+            },
+            {
+              "name": "executable",
+              "type": "string",
+              "location": "control",
+              "default": "/bin/echo",
+              "static": true
+            },
+            {
+              "name": "timeout",
+              "type": "integer",
+              "location": "control",
+              "default": 10,
+              "static": true
+            }
+          ]
+        },
+        {
+          "id": "word_count",
+          "name": "Count lines, words or characters",
+          "description": "Count the lines, words or bytes in the text given. Without a count, all three are shown.",
+          "parameters": [
+            {
+              "name": "count",
+              "description": "What to count: -l for lines, -w for words, -c for bytes.",
+              "type": "string",
+              "required": false,
+              "location": "argument",
+              "validation": {
+                "enum": ["-l", "-w", "-c"]
+              }
+            },
+            {
+              "name": "text",
+              "description": "The text to count.",
+              "type": "string",
+              "required": true,
+              "location": "stdin"
+            },
+            {
+              "name": "executable",
+              "type": "string",
+              "location": "control",
+              "default": "/usr/bin/wc",
+              "static": true
+            },
+            {
+              "name": "timeout",
+              "type": "integer",
+              "location": "control",
+              "default": 10,
+              "static": true
+            }
+          ]
+        },
+        {
+          "id": "search_text",
+          "name": "Search text for a phrase",
+          "description": "Print the lines of the text given that contain the phrase, matched literally. No matching line is a normal result, not an error.",
+          "parameters": [
+            {
+              "name": "fixed_strings",
+              "type": "string",
+              "location": "argument",
+              "default": "-F",
+              "static": true
+            },
+            {
+              "name": "end_of_options",
+              "type": "string",
+              "location": "argument",
+              "default": "--",
+              "static": true
+            },
+            {
+              "name": "phrase",
+              "description": "The phrase to look for. It is matched literally, not as a regular expression.",
+              "type": "string",
+              "required": true,
+              "location": "argument",
+              "validation": {
+                "pattern": "^[^\\n]+$",
+                "maxLength": 200
+              }
+            },
+            {
+              "name": "text",
+              "description": "The text to search.",
+              "type": "string",
+              "required": true,
+              "location": "stdin"
+            },
+            {
+              "name": "executable",
+              "type": "string",
+              "location": "control",
+              "default": "/usr/bin/grep",
+              "static": true
+            },
+            {
+              "name": "timeout",
+              "type": "integer",
+              "location": "control",
+              "default": 10,
+              "static": true
+            },
+            {
+              "name": "kill_grace_period",
+              "type": "integer",
+              "location": "control",
+              "default": 2,
+              "static": true
+            },
+            {
+              "name": "success_exit_codes",
+              "type": "array",
+              "location": "control",
+              "default": [1],
               "static": true
             }
           ]
