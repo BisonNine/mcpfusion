@@ -156,8 +156,8 @@ applications that import MCPFusion packages.
 
 ### Removed
 
-- `configs/kali.json` is no longer shipped. A copy in an existing install
-  keeps working unchanged.
+- One command configuration that was shipped in `configs/` is no longer
+  included. A copy in an existing install keeps working unchanged.
 
 ### Fixed
 
