@@ -269,7 +269,7 @@ func (s *OAuth2DeviceFlowStrategy) RefreshToken(ctx context.Context, tokenInfo *
 	// Execute request
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to send token refresh request: %w", err)
+		return nil, wrapTransportError(err, req.Method, tokenEndpoint, "failed to send token refresh request")
 	}
 	defer func(Body io.ReadCloser) {
 		if err := Body.Close(); err != nil && s.logger != nil {
@@ -291,7 +291,7 @@ func (s *OAuth2DeviceFlowStrategy) RefreshToken(ctx context.Context, tokenInfo *
 		if s.logger != nil {
 			s.logger.Errorf("Token refresh request failed: status=%d, body=%s", resp.StatusCode, string(body))
 		}
-		return nil, fmt.Errorf("token refresh request failed with status %d: %s", resp.StatusCode, string(body))
+		return nil, &RemoteResponseError{Op: "token refresh request", StatusCode: resp.StatusCode, Body: string(body)}
 	}
 
 	// Parse response
@@ -504,7 +504,7 @@ func (s *OAuth2DeviceFlowStrategy) requestDeviceCode(ctx context.Context, device
 	// Execute request
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to send device code request: %w", err)
+		return nil, wrapTransportError(err, req.Method, deviceEndpoint, "failed to send device code request")
 	}
 	defer func(Body io.ReadCloser) {
 		_ = Body.Close()
@@ -524,7 +524,7 @@ func (s *OAuth2DeviceFlowStrategy) requestDeviceCode(ctx context.Context, device
 		if s.logger != nil {
 			s.logger.Errorf("Device code request failed: status=%d, body=%s", resp.StatusCode, string(body))
 		}
-		return nil, fmt.Errorf("device code request failed with status %d: %s", resp.StatusCode, string(body))
+		return nil, &RemoteResponseError{Op: "device code request", StatusCode: resp.StatusCode, Body: string(body)}
 	}
 
 	// Parse response
@@ -564,7 +564,7 @@ func (s *OAuth2DeviceFlowStrategy) requestToken(ctx context.Context, tokenEndpoi
 	// Execute request
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to send token request: %w", err)
+		return nil, wrapTransportError(err, req.Method, tokenEndpoint, "failed to send token request")
 	}
 	defer func(Body io.ReadCloser) {
 		_ = Body.Close()
@@ -584,7 +584,7 @@ func (s *OAuth2DeviceFlowStrategy) requestToken(ctx context.Context, tokenEndpoi
 				return nil, fmt.Errorf("%s", errorStr)
 			}
 		}
-		return nil, fmt.Errorf("token request failed with status %d: %s", resp.StatusCode, string(body))
+		return nil, &RemoteResponseError{Op: "token request", StatusCode: resp.StatusCode, Body: string(body)}
 	}
 
 	// Parse response
@@ -879,7 +879,7 @@ func (s *SessionJWTStrategy) Authenticate(ctx context.Context, config map[string
 	// Execute request
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to send login request: %w", err)
+		return nil, wrapTransportError(err, req.Method, loginURLTemplate, "failed to send login request")
 	}
 	defer func(Body io.ReadCloser) {
 		_ = Body.Close()
@@ -899,7 +899,7 @@ func (s *SessionJWTStrategy) Authenticate(ctx context.Context, config map[string
 		if s.logger != nil {
 			s.logger.Errorf("Login request failed: status=%d, body=%s", resp.StatusCode, string(body))
 		}
-		return nil, fmt.Errorf("login request failed with status %d: %s", resp.StatusCode, string(body))
+		return nil, &RemoteResponseError{Op: "login request", StatusCode: resp.StatusCode, Body: string(body)}
 	}
 
 	// Parse response
@@ -1057,7 +1057,7 @@ func (s *SessionJWTStrategy) RefreshToken(ctx context.Context, tokenInfo *TokenI
 	// Execute request
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to send refresh request: %w", err)
+		return nil, wrapTransportError(err, req.Method, refreshURL, "failed to send refresh request")
 	}
 	defer func(Body io.ReadCloser) {
 		_ = Body.Close()
@@ -1076,7 +1076,7 @@ func (s *SessionJWTStrategy) RefreshToken(ctx context.Context, tokenInfo *TokenI
 		if s.logger != nil {
 			s.logger.Errorf("Refresh request failed: status=%d, body=%s", resp.StatusCode, string(body))
 		}
-		return nil, fmt.Errorf("refresh request failed with status %d: %s", resp.StatusCode, string(body))
+		return nil, &RemoteResponseError{Op: "refresh request", StatusCode: resp.StatusCode, Body: string(body)}
 	}
 
 	// Parse response

@@ -11,14 +11,11 @@ import (
 	crand "crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
-	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1206,41 +1203,5 @@ func getNestedField(obj map[string]any, dotPath string) (any, bool) {
 
 // wrapNetworkError wraps network errors in NetworkError type
 func (h *HTTPHandler) wrapNetworkError(err error, req *http.Request) error {
-	if err == nil {
-		return nil
-	}
-
-	// Check if it's already a NetworkError (avoid double wrapping)
-	if _, ok := AsNetworkError(err); ok {
-		return err
-	}
-
-	// Determine if it's a timeout error
-	timeout := false
-	var netErr net.Error
-	if errors.As(err, &netErr) && netErr.Timeout() {
-		//if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
-		timeout = true
-	}
-
-	// Determine if it's retryable
-	retryable := true
-
-	// Check for specific error types
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) && urlErr.Timeout() {
-		//if urlErr, ok := err.(*url.Error); ok {
-		// DNS errors, connection errors, etc. are retryable
-		if strings.Contains(urlErr.Error(), "no such host") ||
-			strings.Contains(urlErr.Error(), "connection refused") ||
-			strings.Contains(urlErr.Error(), "connection reset") ||
-			strings.Contains(urlErr.Error(), "network unreachable") ||
-			strings.Contains(urlErr.Error(), "timeout") ||
-			strings.Contains(urlErr.Error(), "deadline exceeded") {
-			retryable = true
-		}
-	}
-
-	message := err.Error()
-	return NewNetworkError(req.URL.String(), req.Method, message, err, timeout, retryable)
+	return wrapTransportError(err, req.Method, req.URL.String(), "request failed")
 }

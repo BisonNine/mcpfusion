@@ -3,6 +3,51 @@
 Breaking changes to exported identifiers, signatures or behaviour, for the
 applications that import MCPFusion packages.
 
+## 0.4.22
+
+### Security
+
+- **BREAKING** Text a remote service sent is no longer part of MCPFusion's
+  authentication and network error messages, so a host that shows an error
+  to a model no longer passes it a hostile service's words unmarked. Before,
+  a failed session_jwt login or refresh, OAuth2 token, token refresh or
+  device code request (including the `oauth2_external` refresh) ended in
+  `... failed with status 403: <response body>`, and a failed connection
+  ended with net/http's text, which can quote the server's malformed reply,
+  a certificate's names or a redirect target. Now:
+  - A failure status during authentication is a new
+    `*fusion.RemoteResponseError` (`Op`, `StatusCode`, `Body`). Its message
+    is `login request failed with status 403` (`refresh request`,
+    `token request`, `token refresh request`, `device code request`); the
+    body is only in `Body`. The wrapping errors keep `%w`, so `errors.As`
+    finds it from the error a tool call returns.
+  - `(*fusion.NetworkError).Error()` is `network error for <method> <url>:
+    <message>`, followed by `connection refused`, `timeout`,
+    `request canceled`, `no such host`, `DNS lookup failed`,
+    `TLS certificate verification failed`, `TLS handshake failed`,
+    `connection closed by the server` or the operating system's text for
+    the error number when the cause is one of those, and by nothing
+    otherwise. A request MCPFusion sends for a tool now has the `Message`
+    `request failed` instead of the transport error's text. The new
+    `CauseText()` returns the cause's text.
+  - A transport failure during authentication (`failed to send login
+    request` and the like) is now a `*fusion.NetworkError` instead of a
+    plain wrapped error. For a session_jwt login it names the configured
+    `loginURL` template, so a credential substituted into the URL no longer
+    appears in the message.
+  - The new `fusion.RemoteText(err) (string, bool)` returns the remote text
+    from anywhere in an error chain: a `RemoteResponseError`'s `Body`, or
+    else a `NetworkError`'s `CauseText()`. It does not cover `APIError`
+    (whose body was never in its message; read `APIError.Response`) or
+    `CommandError` (whose message includes the command's output by design).
+
+  Migration: code that matched the old message text (the response body, or
+  net/http's wording such as `malformed HTTP response`) must use
+  `errors.As` with `*fusion.RemoteResponseError` or `*fusion.NetworkError`,
+  or `fusion.RemoteText`, instead. To show the remote text to a model, wrap
+  what `RemoteText` returns as untrusted content. The logs still record the
+  response body as before.
+
 ## 0.4.21
 
 ### Added
