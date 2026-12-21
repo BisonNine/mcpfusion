@@ -691,6 +691,15 @@
               "location": "control",
               "default": true,
               "static": true
+            },
+            {
+              "name": "success_exit_codes",
+              "description": "WPScan exits 5 when it finds a vulnerability; that is a result, not a failure",
+              "type": "array",
+              "required": false,
+              "location": "control",
+              "default": [5],
+              "static": true
             }
           ]
         },

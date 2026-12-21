@@ -43,6 +43,9 @@ type ExecutionConfig struct {
 	CaptureStderr    bool
 	UseShell         bool
 	ShellInterpreter string
+	// SuccessExitCodes are non-zero exit codes that count as a success, as
+	// exit code 0 always does.
+	SuccessExitCodes []int
 }
 
 // ExecutionResult holds the command execution result
@@ -55,7 +58,10 @@ type ExecutionResult struct {
 	// Signal is the signal that killed the command, as "9 (killed)", or
 	// empty when no signal did.
 	Signal string
-	Error  error
+	// AcceptedExitCode is true when the command exited with a non-zero code
+	// that ExecutionConfig.SuccessExitCodes lists, so it counts as a success.
+	AcceptedExitCode bool
+	Error            error
 }
 
 // Execute runs a command with the given configuration
@@ -119,6 +125,10 @@ func (e *CommandExecutor) Execute(ctx context.Context, config ExecutionConfig) E
 		cmd = exec.CommandContext(cmdCtx, config.Executable, config.Args...)
 	}
 
+	// On a timeout or cancellation, stop the command's whole process group,
+	// allowing it the grace period to exit on SIGTERM.
+	killGroup := prepareStop(cmd, time.Duration(config.KillGracePeriod)*time.Second)
+
 	// Set working directory if specified
 	if config.Cwd != "" {
 		cmd.Dir = config.Cwd
@@ -146,6 +156,10 @@ func (e *CommandExecutor) Execute(ctx context.Context, config ExecutionConfig) E
 	// Execute command
 	err := cmd.Run()
 	result.Duration = time.Since(startTime)
+	if cmdCtx.Err() != nil {
+		// Nothing the command started may outlive a timeout or cancellation.
+		killGroup()
+	}
 
 	// Capture output
 	if config.CaptureStdout {
@@ -178,6 +192,15 @@ func (e *CommandExecutor) Execute(ctx context.Context, config ExecutionConfig) E
 		result.ExitCode = 0
 	}
 
+	if result.ExitCode > 0 && result.Error == nil && result.Signal == "" {
+		for _, code := range config.SuccessExitCodes {
+			if code == result.ExitCode {
+				result.AcceptedExitCode = true
+				break
+			}
+		}
+	}
+
 	return result
 }
 
@@ -192,7 +215,7 @@ func (e *CommandExecutor) FormatResponse(result ExecutionResult) string {
 	// Status
 	if result.TimedOut {
 		sb.WriteString("Status: Timed Out\n")
-	} else if result.ExitCode == 0 {
+	} else if result.ExitCode == 0 || result.AcceptedExitCode {
 		sb.WriteString("Status: Success\n")
 	} else {
 		sb.WriteString("Status: Failed\n")
@@ -232,11 +255,12 @@ func (e *CommandExecutor) FormatResponse(result ExecutionResult) string {
 	return sb.String()
 }
 
-// failure returns nil when the command exited with code 0, and otherwise a
+// failure returns nil when the command exited with code 0 or an accepted
+// code (see ExecutionConfig.SuccessExitCodes), and otherwise a
 // *CommandError describing the failure, whose text includes the formatted
 // response. timeout is the configured limit in seconds, for the message.
 func (e *CommandExecutor) failure(result ExecutionResult, timeout int) error {
-	if result.ExitCode == 0 && result.Error == nil && !result.TimedOut {
+	if (result.ExitCode == 0 || result.AcceptedExitCode) && result.Error == nil && !result.TimedOut {
 		return nil
 	}
 

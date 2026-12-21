@@ -30,6 +30,22 @@ applications that import MCPFusion packages.
   `microsoft365.json`, `trello.json` and `google-workspace.json` shipped up
   to 0.4.20 produce warnings, and those shipped now produce none.
 
+- A command can list the non-zero exit codes that count as a success, with
+  a new control parameter `success_exit_codes`: `"type": "array"`,
+  `"location": "control"`, `"static": true` and a `default` that is a list
+  of integers from 0 to 255, e.g. `[5]`. Exit code 0 is always a success,
+  listed or not. A listed code gives a successful result like exit code 0
+  (`Status: Success`, the exit code shown in the text, and the document
+  for a command with a `document` block); any other code is still an error
+  result, as are a timeout, a signal and a failure to start. Without the
+  parameter only 0 succeeds. It must be static, so a caller can never set
+  it (naming it in a call is refused), and configuration loading fails on
+  one that is not static, not of type `array`, or whose `default` is not a
+  list of exit codes. `ExecutionConfig.SuccessExitCodes` and
+  `ExecutionResult.AcceptedExitCode` are new.
+- `configs/kali.json`: `kali_wpscan` lists exit code 5, which WPScan returns
+  when it finds a vulnerability.
+
 ### Changed
 
 - **BREAKING** A command tool whose command does not exit with code 0 now
@@ -48,10 +64,12 @@ applications that import MCPFusion packages.
   execution time, status, standard output and standard error. A timeout
   error used to carry only its first line over MCP; it now carries the
   report too, so the output written before the timeout is no longer lost.
-  A command that exits 0 is unchanged. There is no setting to accept other
-  exit codes. Migration: a host or prompt that read `Status: Failed` or the
-  exit code from a successful result must treat the error result as the
-  failure; the same text is in the error.
+  A command that exits 0 is unchanged, as is one that exits with a code its
+  `success_exit_codes` lists (see Added). Migration: a host or prompt that
+  read `Status: Failed` or the exit code from a successful result must treat
+  the error result as the failure; the same text is in the error. A command
+  whose non-zero exit code is a normal result (a scanner's "found
+  something", grep's "no match") should list it in `success_exit_codes`.
 - **BREAKING** A command tool now applies a parameter's `validation.pattern`,
   `validation.minLength` and `validation.maxLength` to the caller's argument
   before the command runs, with the validator endpoint tools use (`enum` was
@@ -86,6 +104,19 @@ applications that import MCPFusion packages.
   descending order was refused before.
 - `configs/schema.json` no longer lists `enum` and `pattern` as parameter
   properties; they belong in `validation`.
+
+### Fixed
+
+- A command tool's timeout now stops the command when it is due. It used to
+  wait until every process the command started had closed its output, so
+  `sh -c "...; sleep 10"` with a 1 second timeout took 10 seconds, and a
+  background child could keep running after the call returned. On Linux and
+  macOS a command now runs in its own process group: on a timeout (or when
+  the server shuts down) the group is sent SIGTERM, and after
+  `kill_grace_period` seconds (default 5) anything still running in it is
+  sent SIGKILL and the command's output is closed, keeping what was written
+  so far. `kill_grace_period` was documented but had no effect before; 0
+  now means SIGKILL at once.
 
 ## 0.4.20
 

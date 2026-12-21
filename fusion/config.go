@@ -1244,8 +1244,8 @@ func (p *ParameterConfig) ValidateWithLogger(serviceName, endpointID string, log
 	return nil
 }
 
-// validateParameters checks each parameter's validation rules: a pattern
-// that compiles and sensible lengths.
+// validateParameters checks each parameter's validation rules (a pattern
+// that compiles, sensible lengths) and the success_exit_codes setting.
 func (c *CommandConfig) validateParameters() error {
 	for i := range c.Parameters {
 		param := &c.Parameters[i]
@@ -1254,8 +1254,50 @@ func (c *CommandConfig) validateParameters() error {
 				return fmt.Errorf("parameter %s: %w", param.Name, err)
 			}
 		}
+		if param.Name == successExitCodesParam && param.Location == ParameterLocationControl {
+			if err := validateSuccessExitCodes(param); err != nil {
+				return fmt.Errorf("parameter %s: %w", param.Name, err)
+			}
+		}
 	}
 	return nil
+}
+
+// successExitCodesParam is the control parameter that lists the non-zero
+// exit codes a command tool counts as a success.
+const successExitCodesParam = "success_exit_codes"
+
+// validateSuccessExitCodes checks the success_exit_codes control parameter:
+// static, so a caller can never set it, of type array, with a default that
+// is a list of exit codes.
+func validateSuccessExitCodes(param *ParameterConfig) error {
+	if !param.Static {
+		return fmt.Errorf(`must be "static": true`)
+	}
+	if param.Type != ParameterTypeArray {
+		return fmt.Errorf(`type must be "array"`)
+	}
+	_, err := exitCodes(param.Default)
+	return err
+}
+
+// exitCodes converts a success_exit_codes value, a list of integers from 0
+// to 255 as decoded from JSON, to exit codes.
+func exitCodes(value any) ([]int, error) {
+	list, ok := value.([]any)
+	if !ok {
+		return nil, fmt.Errorf("default must be a list of exit codes, integers from 0 to 255")
+	}
+	codes := make([]int, 0, len(list))
+	for _, entry := range list {
+		number, ok := entry.(float64)
+		if !ok || number != float64(int(number)) || number < 0 || number > 255 {
+			shown, _ := json.Marshal(entry)
+			return nil, fmt.Errorf("%s is not an exit code (an integer from 0 to 255)", shown)
+		}
+		codes = append(codes, int(number))
+	}
+	return codes, nil
 }
 
 // Validate validates a parameter configuration

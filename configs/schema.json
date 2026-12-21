@@ -217,7 +217,30 @@
           "$ref": "#/definitions/TransformConfig"
         }
       },
-      "required": ["name", "type", "location"]
+      "required": ["name", "type", "location"],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "name": {"const": "success_exit_codes"},
+              "location": {"const": "control"}
+            },
+            "required": ["name", "location"]
+          },
+          "then": {
+            "description": "Command tools: non-zero exit codes that count as a success (0 always does). Fixed by the configuration; callers cannot set it.",
+            "properties": {
+              "type": {"const": "array"},
+              "static": {"const": true},
+              "default": {
+                "type": "array",
+                "items": {"type": "integer", "minimum": 0, "maximum": 255}
+              }
+            },
+            "required": ["type", "static", "default"]
+          }
+        }
+      ]
     },
     "ValidationConfig": {
       "type": "object",

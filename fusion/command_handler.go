@@ -74,7 +74,7 @@ func (h *CommandHandler) HandleDocument(ctx context.Context, args map[string]any
 		status := "success"
 		if result.TimedOut {
 			status = "timeout"
-		} else if result.ExitCode != 0 {
+		} else if result.ExitCode != 0 && !result.AcceptedExitCode {
 			status = "failed"
 		}
 		h.fusion.logger.Infof("Command %s_%s completed: status=%s exit_code=%d duration=%.2fs",
@@ -257,6 +257,9 @@ func (h *CommandHandler) handleControlParameter(config *ExecutionConfig, name st
 		if b, ok := value.(bool); ok {
 			config.CaptureStderr = b
 		}
+	case successExitCodesParam:
+		// Checked when the configuration loads (see exitCodes).
+		config.SuccessExitCodes, _ = exitCodes(value)
 	}
 }
 

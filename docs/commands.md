@@ -236,11 +236,12 @@ Controls how the command is executed. All control parameters are optional.
 | `executable` | string | - | Path to executable (required for non-shell commands) |
 | `timeout` | integer | 300 | Timeout in seconds (max execution time) |
 | `cwd` | string | - | Working directory for command execution |
-| `kill_grace_period` | integer | 5 | Grace period in seconds before force-killing |
+| `kill_grace_period` | integer | 5 | On a timeout, seconds between SIGTERM and SIGKILL; 0 sends SIGKILL at once |
 | `capture_stdout` | boolean | true | Whether to capture stdout |
 | `capture_stderr` | boolean | true | Whether to capture stderr |
 | `use_shell` | boolean | false | Execute through shell interpreter |
 | `shell_interpreter` | string | `/bin/sh` | Shell to use when use_shell is true |
+| `success_exit_codes` | array | - | Non-zero exit codes that count as a success (see below); must be static |
 
 **Example:**
 ```json
@@ -252,6 +253,35 @@ Controls how the command is executed. All control parameters are optional.
   "static": true
 }
 ```
+
+**Timeouts.** On Linux and macOS a command runs in its own process group.
+When `timeout` passes, the whole group (the command and anything it started)
+is sent SIGTERM; after `kill_grace_period` seconds whatever is still running
+is sent SIGKILL and the command's output is closed. The call then returns
+the timeout error with the output written so far. The same happens when the
+server shuts down during a call.
+
+**Success exit codes.** By default only exit code 0 is a success; any other
+code makes the call an error result (see "Response Format"). A tool whose
+non-zero code is a normal result lists it in `success_exit_codes`:
+
+```json
+{
+  "name": "success_exit_codes",
+  "type": "array",
+  "location": "control",
+  "default": [5],
+  "static": true
+}
+```
+
+A listed code gives a successful result, like exit code 0, with the code
+shown in the text (`Exit Code: 5`, `Status: Success`), and a document for a
+command with a `document` block. Exit code 0 is always a success, listed or
+not. A timeout, a signal or a failure to start is always an error. The
+parameter must be `static`, so a caller can never set it, and the
+configuration is refused when it loads if it is not static, not of type
+`array`, or its `default` is not a list of integers from 0 to 255.
 
 ## Complete Examples
 
@@ -521,7 +551,7 @@ in `Err`), as a failed API call is:
 
 | Outcome | First line of the error |
 |---------|-------------------------|
-| Non-zero exit | `command exited with code 3` |
+| Non-zero exit not in `success_exit_codes` | `command exited with code 3` |
 | Not started (missing, not executable, permission denied) | `command could not be started: <reason>` |
 | Killed by a signal | `command was killed by signal 9 (killed)` |
 | Timed out | `command timed out after 60 seconds (configured timeout limit reached)` |
@@ -547,7 +577,8 @@ A command killed by a signal has a `Signal: 9 (killed)` line after the
 status; one that could not be started has an `Error:` line; one that timed out
 has `Status: Timed Out`. A host can read the details from the
 `*fusion.CommandError` (`ExitCode`, `Signal`, `TimedOut`, `Stdout`, `Stderr`,
-`Cause`). There is no setting that makes a non-zero exit count as success.
+`Cause`). A non-zero code listed in `success_exit_codes` (see "control -
+Execution Control") is a success instead.
 
 ## Document Output
 

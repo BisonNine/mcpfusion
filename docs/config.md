@@ -537,7 +537,9 @@ not checked; its `default` is used as configured.
 
 The configuration is refused when it loads if a `pattern` does not compile,
 or `minLength` is negative or greater than `maxLength` (for endpoint and
-command parameters).
+command parameters), or a command's `success_exit_codes` control parameter
+is not static, not of type `array`, or has a `default` that is not a list
+of integers from 0 to 255 (see `docs/commands.md`, "Success exit codes").
 
 #### Load warnings
 
