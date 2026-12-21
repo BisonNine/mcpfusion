@@ -1468,15 +1468,11 @@
             },
             {
               "name": "pageSize",
-              "description": "Maximum number of results to return (1-30)",
+              "description": "Maximum number of results to return (1-30; larger values are capped at 30)",
               "type": "number",
               "required": false,
               "location": "query",
-              "default": 10,
-              "validation": {
-                "minimum": 1,
-                "maximum": 30
-              }
+              "default": 10
             }
           ],
           "response": {

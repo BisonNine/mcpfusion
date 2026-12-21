@@ -678,8 +678,9 @@ Specify full paths to executables for security and predictability:
 ### 4. Validate Input
 
 Restrict what a caller may pass with the parameter's `validation` rules:
-`enum` (a fixed set of values), `pattern` (a regular expression) and
-`minLength`/`maxLength`:
+`enum` (a fixed set of values), `pattern` (a regular expression),
+`minLength`/`maxLength`, `minimum`/`maximum` (for numbers) and `format`
+(such as `email` or `date`):
 
 ```json
 {
@@ -705,8 +706,10 @@ validation failed for parameter code: value does not match pattern: ^[A-Z]{4}$ (
 Command tools use the validator endpoint tools use, so the rules behave the
 same way (see `docs/config.md`, "Validation Rules"). The `enum` match is exact
 and case-sensitive, on the value as the command would receive it (a number
-`2` and a string `"2"` are the same); `pattern` and the lengths apply to
-string values. An argument that is absent or empty is not checked: the
+`2` and a string `"2"` are the same); `pattern`, the lengths and `format`
+apply to string values, and `minimum`/`maximum` to numbers (a value that is
+not a number is passed to the command as before). An argument that is
+absent or empty is not checked: the
 default is used as configured. A static parameter is not checked, since
 callers cannot set it.
 
@@ -715,9 +718,8 @@ the parameter's top level is ignored, and the load reports it as a warning,
 as it does a `default` that is not one of the `enum` values (see
 `docs/config.md`, "Load warnings").
 
-`minimum`, `maximum` and `format` are published in the schema as hints to the
-model but are not checked, on command or endpoint calls, so do not rely on
-them to keep dangerous input away from a command.
+A `format` the engine does not know is a hint only (see `docs/config.md`,
+"Formats").
 
 ### 5. Document Parameters Clearly
 

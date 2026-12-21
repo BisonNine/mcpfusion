@@ -263,6 +263,18 @@
         "enum": {
           "type": "array",
           "description": "List of allowed values"
+        },
+        "minimum": {
+          "type": "number",
+          "description": "Smallest allowed value, inclusive (number and integer parameters)"
+        },
+        "maximum": {
+          "type": "number",
+          "description": "Largest allowed value, inclusive (number and integer parameters)"
+        },
+        "format": {
+          "type": "string",
+          "description": "Named string format; date, date-time, time, email, uri, url, uuid, ipv4, ipv6 and hostname are enforced, others are hints"
         }
       }
     },

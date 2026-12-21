@@ -511,16 +511,18 @@ Use curly braces for path placeholders:
 **Validation Fields:**
 - `pattern`: Regular expression for string validation
 - `minLength`/`maxLength`: String length constraints
-- `minimum`/`maximum`: Numeric range constraints  
+- `minimum`/`maximum`: Numeric range constraints, inclusive
 - `enum`: List of valid values
-- `format`: Format hint (email, date, uri, etc.)
+- `format`: A named string format (see "Formats" below)
 
 All of these are published in the tool's schema. On an endpoint or command
-call, `pattern`, `minLength`, `maxLength` and `enum` are checked before any
-request is sent or command runs, by the same validator; `minimum`, `maximum`
-and `format` are hints only. `pattern` and the lengths apply to string values.
-A static parameter is not checked on a call: its value is the configuration's
-own.
+call, every rule is checked before any request is sent or command runs, by
+the same validator. `pattern`, the lengths and `format` apply to string
+values; `minimum` and `maximum` apply to `number` and `integer` parameters,
+to a number or to a string that reads as one (`"25"`). A value that is not a
+number is left to the type check: an endpoint tool refuses it (`expected
+number type`), and a command tool passes it on as before. A static parameter
+is not checked on a call: its value is the configuration's own.
 
 A value that breaks a rule is refused with an error that names the parameter,
 the rule and the value given, for example:
@@ -529,17 +531,40 @@ the rule and the value given, for example:
 validation failed for parameter style: value must be one of: plain, loud (value: weird)
 validation failed for parameter code: value does not match pattern: ^[A-Z]{4}$ (value: cyyz)
 validation failed for parameter note: value length 1 is less than minimum 2 (value: a)
+validation failed for parameter $top: must be at most 1000 (value: 2000)
+validation failed for parameter day: value must be an RFC 3339 date (YYYY-MM-DD), such as 2026-01-31 (value: 31/01/2026)
 ```
 
 The `enum` match is exact and case-sensitive, on the value's text (a number
 `2` and a string `"2"` are the same). An absent or empty optional parameter is
 not checked; its `default` is used as configured.
 
+#### Formats
+
+`format` is checked on the value as the caller sends it, before any
+conversion (such as an ISO date given for the pattern `^\d{8}$`). These
+formats are enforced:
+
+| Format | Accepted |
+|--------|----------|
+| `date` | An RFC 3339 full-date, `YYYY-MM-DD`, that is a real date (`2026-01-31`) |
+| `date-time` | An RFC 3339 date-time with a time zone, `Z` or an offset, optionally with fractional seconds (`2026-01-31T14:30:00Z`) |
+| `time` | An RFC 3339 full-time with a time zone (`14:30:00Z`, `14:30:00.5+01:00`) |
+| `email` | One RFC 5322 address with no display name or angle brackets (`alice@example.com`), as Go's `net/mail` parses it |
+| `uri`, `url` | A URL with a scheme and a host (`https://example.com/path`); relative references are refused |
+| `uuid` | 32 hexadecimal digits in the groups 8-4-4-4-12, either case (`123e4567-e89b-12d3-a456-426614174000`) |
+| `ipv4` | An IPv4 address in dotted decimal without leading zeros (`192.0.2.1`), as Go's `net/netip` parses it |
+| `ipv6` | An IPv6 address without a zone (`2001:db8::1`; IPv4-mapped forms included), as Go's `net/netip` parses it |
+| `hostname` | An RFC 1123 host name: dot-separated labels of 1 to 63 letters, digits and hyphens, not starting or ending with a hyphen, at most 253 characters, no trailing dot |
+
+Any other `format` is published in the schema as a hint and not enforced.
+
 The configuration is refused when it loads if a `pattern` does not compile,
-or `minLength` is negative or greater than `maxLength` (for endpoint and
-command parameters), or a command's `success_exit_codes` control parameter
-is not static, not of type `array`, or has a `default` that is not a list
-of integers from 0 to 255 (see `docs/commands.md`, "Success exit codes").
+`minLength` is negative or greater than `maxLength`, or `minimum` is greater
+than `maximum` (for endpoint and command parameters), or a command's
+`success_exit_codes` control parameter is not static, not of type `array`,
+or has a `default` that is not a list of integers from 0 to 255 (see
+`docs/commands.md`, "Success exit codes").
 
 #### Load warnings
 
@@ -550,9 +575,14 @@ use keeps working, but each is reported as a warning:
   `maximum` or `format` beside `validation` instead of inside it. Such a key
   is ignored: it is not enforced and not published in the tool's schema.
   Move it into `validation` to enforce it, or delete it;
-- a parameter's `default` is not one of its `enum` values. The default is
-  still used when a call leaves the parameter out, but a call that passes the
-  same value is refused. Add it to the enum or change the default.
+- a parameter's `default` is not one of its `enum` values, or is outside its
+  `minimum`/`maximum`. The default is still used when a call leaves the
+  parameter out, but a call that passes the same value is refused. Change
+  the default, or the enum or range;
+- `minimum` or `maximum` on a parameter that is not `number` or `integer`,
+  or `format` on one that is not `string`. The rule is not enforced;
+- a `format` the engine does not know (`unknown format "int32" is not
+  enforced`). It stays a hint in the schema.
 
 A warning names the file, the service or command group, the tool and the
 parameter, for example:

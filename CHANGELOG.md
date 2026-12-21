@@ -25,7 +25,10 @@ applications that import MCPFusion packages.
   are logged at WARN wherever a logger is available (one summary line per
   file, then one line per warning): by the stand-alone server at start-up,
   `WithJSONConfig`, `WithJSONConfigData`, `WithConfigDir` and
-  `(*Fusion).ReloadConfig`. The new `fusion.LogConfigWarnings` logs a list
+  `(*Fusion).ReloadConfig`. Warnings also cover a `default` outside the
+  parameter's `minimum`/`maximum`, a range on a parameter that is not
+  `number` or `integer`, a `format` on one that is not `string`, and an
+  unknown `format`. The new `fusion.LogConfigWarnings` logs a list
   the same way. Every configuration shipped up to 0.4.20 loads; the
   `microsoft365.json`, `trello.json` and `google-workspace.json` shipped up
   to 0.4.20 produce warnings, and those shipped now produce none.
@@ -78,9 +81,46 @@ applications that import MCPFusion packages.
   parameter code: value does not match pattern: ^[A-Z]{4}$ (value: cyyz)`.
   As for endpoint tools, `pattern` and the lengths apply to strings, an
   ISO date given for the pattern `^\d{8}$` is converted to `YYYYMMDD`, and
-  absent, empty and static arguments are not checked. `minimum`, `maximum`
-  and `format` remain hints, unchecked for both kinds. Migration: correct
+  absent, empty and static arguments are not checked. Migration: correct
   the rule, or the call.
+- **BREAKING** `validation.minimum`, `validation.maximum` and
+  `validation.format` are now enforced, for endpoint and command tools
+  alike; they were hints. The bounds are inclusive and apply to `number` and
+  `integer` parameters, to numbers and numeric strings; a value that is not
+  a number is handled as before (an endpoint tool refuses it as `expected
+  number type`, a command tool passes it on). The formats enforced are
+  `date`, `date-time` and `time` (RFC 3339), `email` (a bare address),
+  `uri` and `url` (absolute, with a host), `uuid`, `ipv4`, `ipv6` and
+  `hostname`, on `string` parameters, checked on the value as sent; their
+  exact definitions are in `docs/config.md`, "Formats". A call that breaks
+  one fails with a `*fusion.ValidationError`, for example `validation
+  failed for parameter $top: must be at most 1000 (value: 2000)` or
+  `validation failed for parameter day: value must be an RFC 3339 date
+  (YYYY-MM-DD), such as 2026-01-31 (value: 31/01/2026)`. The MCP tool
+  schema now carries `minimum`, `maximum` and `format` as JSON Schema
+  keywords (they were only in the description). Configuration loading now
+  fails when `minimum` is greater than `maximum`, and warns (see Added) on a
+  default outside its range, a range on a non-numeric parameter, a format on
+  a non-string parameter and an unknown format, none of which is enforced
+  except the range on the call. Migration: widen or remove a range or
+  format that refuses values the service accepts, or correct the call. The
+  ranges in the configurations shipped up to 0.4.20 are now enforced if an
+  install still has those files; see the next entry for the ones that were
+  too narrow.
+- Shipped configuration ranges, checked against each service's
+  documentation before being enforced. Corrected: `wxus` `geocode` `limit`
+  is now 1-40 (Nominatim's maximum; it was 1-10), and `wxca` `city_search`,
+  `city_list` and `city_near_coordinates` `limit` are now 1-10000 (the
+  GeoMet OGC API maximum; they were 1-100 and 1-500). Removed, because the
+  service documents no such limit or accepts more: the maximum of 1000 on
+  `$top` for the Microsoft 365 calendar, calendar list, mail folder,
+  contact and file tools (kept for the message tools, where Graph documents
+  1-1000); the minimum on `reminderMinutesBeforeStart`; the minimum on the
+  Traccar `deviceId`; the Trello `search` `cards_limit` and `boards_limit`
+  and `get_board_actions` `limit` ranges; the maximum on Elasticsearch
+  `size` (the index's `max_result_window` decides); and the Google contacts
+  search `pageSize` range (Google caps larger values at 30 rather than
+  refusing them). The descriptions keep the guidance.
 - **BREAKING** Configuration loading now fails on a command parameter whose
   `validation.pattern` does not compile or whose `validation.minLength` is
   negative or greater than `maxLength`, as it already did for endpoint

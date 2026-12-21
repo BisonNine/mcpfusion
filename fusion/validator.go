@@ -166,6 +166,12 @@ func formatAny(value any) string {
 func (v *Validator) applyValidationRules(param ParameterConfig, value any, args map[string]any, format func(any) string) error {
 	validation := param.Validation
 
+	// Format validation for strings, on the value as the caller sent it
+	// (before any conversion below).
+	if err := checkFormat(param, value); err != nil {
+		return err
+	}
+
 	// Pattern validation for strings
 	if validation.Pattern != "" {
 		str, ok := value.(string)
@@ -215,9 +221,85 @@ func (v *Validator) applyValidationRules(param ParameterConfig, value any, args 
 		return err
 	}
 
-	// Numeric range validation not supported yet in ValidationConfig
+	// Numeric range validation
+	if err := checkRange(param, value); err != nil {
+		return err
+	}
 
 	return nil
+}
+
+// isNumericType reports whether a parameter type takes numbers, so a
+// minimum or maximum applies to it.
+func isNumericType(t ParameterType) bool {
+	return t == ParameterTypeNumber || t == ParameterTypeInteger
+}
+
+// numericValue returns value as a number: a Go number, or a string that
+// parses as one, as the engine accepts for a number parameter.
+func numericValue(value any) (float64, bool) {
+	switch v := value.(type) {
+	case float64:
+		return v, true
+	case float32:
+		return float64(v), true
+	case int:
+		return float64(v), true
+	case int32:
+		return float64(v), true
+	case int64:
+		return float64(v), true
+	case string:
+		n, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+		return n, err == nil
+	default:
+		return 0, false
+	}
+}
+
+// formatNumber writes a limit or value without a trailing ".0".
+func formatNumber(n float64) string {
+	return strconv.FormatFloat(n, 'f', -1, 64)
+}
+
+// checkRange applies the parameter's inclusive minimum and maximum to a
+// number or integer parameter's value. A value that is not a number is
+// left to the type check, as before.
+func checkRange(param ParameterConfig, value any) error {
+	v := param.Validation
+	if v == nil || (v.Minimum == nil && v.Maximum == nil) || !isNumericType(param.Type) {
+		return nil
+	}
+	n, ok := numericValue(value)
+	if !ok {
+		return nil
+	}
+	if v.Minimum != nil && n < *v.Minimum {
+		return NewValidationError(param.Name, formatNumber(n), "minimum",
+			fmt.Sprintf("must be at least %s", formatNumber(*v.Minimum)))
+	}
+	if v.Maximum != nil && n > *v.Maximum {
+		return NewValidationError(param.Name, formatNumber(n), "maximum",
+			fmt.Sprintf("must be at most %s", formatNumber(*v.Maximum)))
+	}
+	return nil
+}
+
+// checkFormat applies the parameter's format to a string parameter's string
+// value. A format the engine does not know is a hint only.
+func checkFormat(param ParameterConfig, value any) error {
+	if param.Validation == nil || param.Validation.Format == "" || param.Type != ParameterTypeString {
+		return nil
+	}
+	format, known := valueFormats[param.Validation.Format]
+	if !known {
+		return nil
+	}
+	str, ok := value.(string)
+	if !ok || format.valid(str) {
+		return nil
+	}
+	return NewValidationError(param.Name, str, "format", "value must be "+format.expected)
 }
 
 // checkEnum returns a validation error when param declares an enum and value

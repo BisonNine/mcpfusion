@@ -1331,6 +1331,13 @@ func (v *ValidationConfig) ValidateWithLogger(serviceName, endpointID, parameter
 		return fmt.Errorf("minLength cannot be negative")
 	}
 
+	if v.Minimum != nil && v.Maximum != nil && *v.Minimum > *v.Maximum {
+		if logger != nil {
+			logger.Errorf("Service %s: endpoint %s parameter %s minimum (%v) cannot be greater than maximum (%v)", serviceName, endpointID, parameterName, *v.Minimum, *v.Maximum)
+		}
+		return fmt.Errorf("minimum cannot be greater than maximum")
+	}
+
 	if v.MaxLength != nil && v.MinLength != nil && *v.MaxLength > 0 && *v.MinLength > *v.MaxLength {
 		if logger != nil {
 			logger.Errorf("Service %s: endpoint %s parameter %s minLength (%d) cannot be greater than maxLength (%d)", serviceName, endpointID, parameterName, *v.MinLength, *v.MaxLength)

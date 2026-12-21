@@ -76,10 +76,7 @@
               "description": "Optional tracker id (from devices_list) to return only that tracker's latest position. Omit to return the latest position of all trackers.",
               "type": "number",
               "required": false,
-              "location": "query",
-              "validation": {
-                "minimum": 1
-              }
+              "location": "query"
             }
           ],
           "response": {
@@ -107,10 +104,7 @@
               "description": "Tracker id from devices_list.",
               "type": "number",
               "required": true,
-              "location": "query",
-              "validation": {
-                "minimum": 1
-              }
+              "location": "query"
             },
             {
               "name": "from",
@@ -158,10 +152,7 @@
               "description": "Tracker id from devices_list.",
               "type": "number",
               "required": true,
-              "location": "query",
-              "validation": {
-                "minimum": 1
-              }
+              "location": "query"
             },
             {
               "name": "from",

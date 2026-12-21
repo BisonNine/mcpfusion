@@ -83,6 +83,53 @@ func parameterWarnings(base ConfigWarning, param ParameterConfig, format func(an
 			format(param.Default), strings.Join(allowed, ", "))
 		warnings = append(warnings, w)
 	}
+	if param.Validation != nil {
+		warnings = append(warnings, ruleWarnings(base, param)...)
+	}
+	return warnings
+}
+
+// ruleWarnings returns the warnings for validation rules the parameter's
+// type or the engine cannot enforce, and for a default outside its range.
+func ruleWarnings(base ConfigWarning, param ParameterConfig) []ConfigWarning {
+	var warnings []ConfigWarning
+	v := param.Validation
+	warn := func(key, message string) {
+		w := base
+		w.Keys = []string{key}
+		w.Message = message
+		warnings = append(warnings, w)
+	}
+
+	if !isNumericType(param.Type) {
+		if v.Minimum != nil {
+			warn("minimum", `"minimum" applies only to number and integer parameters; it is not enforced`)
+		}
+		if v.Maximum != nil {
+			warn("maximum", `"maximum" applies only to number and integer parameters; it is not enforced`)
+		}
+	} else if !param.Static && param.Default != nil {
+		if n, ok := numericValue(param.Default); ok && checkRange(param, n) != nil {
+			var limits []string
+			if v.Minimum != nil {
+				limits = append(limits, "at least "+formatNumber(*v.Minimum))
+			}
+			if v.Maximum != nil {
+				limits = append(limits, "at most "+formatNumber(*v.Maximum))
+			}
+			warn("default", fmt.Sprintf("default %s is outside its range (%s); it is still used when a call "+
+				"leaves the parameter out, but a call that passes it is refused. Change the default or the range",
+				formatNumber(n), strings.Join(limits, ", ")))
+		}
+	}
+
+	if v.Format != "" {
+		if param.Type != ParameterTypeString {
+			warn("format", `"format" applies only to string parameters; it is not enforced`)
+		} else if _, known := valueFormats[v.Format]; !known {
+			warn("format", fmt.Sprintf("unknown format %q is not enforced", v.Format))
+		}
+	}
 	return warnings
 }
 
